@@ -233,7 +233,10 @@ class VisionHandler(BaseHTTPRequestHandler):
         self.send_json(404, {"error": "接口不存在"})
 
     def do_POST(self) -> None:
-        if self.path != "/recognize":
+        if os.environ.get('COUNT_ONLY') == 'true' and self.path != '/count':
+            self.send_json(404, {'error': 'This service only provides instance counting'})
+            return
+        if self.path not in {"/recognize", "/count"}:
             self.send_json(404, {"error": "接口不存在"})
             return
         if not self.authorized():
@@ -246,7 +249,13 @@ class VisionHandler(BaseHTTPRequestHandler):
             payload = json.loads(self.rfile.read(size))
             if not isinstance(payload, dict):
                 raise ValueError("请求必须是对象")
-            self.send_json(200, recognize_payload(self.recognizer, payload, self.single, self.trained))
+            if self.path == "/count":
+                from .counting import count_payload
+                if self.trained is None:
+                    raise ValueError('Counting model is not loaded')
+                self.send_json(200, count_payload(self.trained, payload))
+            else:
+                self.send_json(200, recognize_payload(self.recognizer, payload, self.single, self.trained))
         except (ValueError, TypeError, binascii.Error, json.JSONDecodeError) as error:
             self.send_json(400, {"error": str(error) or "识别请求格式不正确"})
         except Exception:
