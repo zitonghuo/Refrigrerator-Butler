@@ -6,7 +6,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from receipt import parse_receipt_lines  # noqa: E402
+from receipt import cluster_boxes_to_lines, parse_receipt_lines  # noqa: E402
 
 
 def test_parses_sku_rows_and_weight_followup():
@@ -58,3 +58,17 @@ def test_stops_at_total_and_ignores_membership_discount():
         "苹果 1 3.00 3.00",
     ])
     assert [row["name"] for row in rows] == ["胡萝卜"]
+
+
+def test_touching_numeric_columns_are_separated_before_parsing():
+    def box(x1, x2):
+        return [[x1, 0], [x2, 0], [x2, 20], [x1, 20]]
+
+    lines = cluster_boxes_to_lines([
+        (box(0, 50), "黄瓜", 0.99),
+        (box(52, 64), "3", 0.99),
+        (box(66, 100), "2.00", 0.99),
+        (box(102, 136), "6.00", 0.99),
+    ])
+    assert lines == ["黄瓜 3 2.00 6.00"]
+    assert parse_receipt_lines(lines)[0]["quantity"] == 3

@@ -23,7 +23,31 @@ function stripTrailingPrices(text) {
   return parts.join(' ').trim();
 }
 
+function splitNumericTail(text) {
+  const match = text.match(/^(.*?[\u3400-\u9fffA-Za-z])(\s*\d.*)$/);
+  if (!match) return null;
+  const name = match[1].trim().replace(/[\s]*[xX×*]\s*$/, '');
+  const tail = match[2].trim();
+  const numbers = tail.match(/\d+(?:[.,]\d{1,3})?/g) || [];
+  const hasUnit = /^\d+(?:[.,]\d{1,3})?\s*(kg|g|斤|两|个|袋|盒|瓶|包|份|块|颗|根|条|只|箱|听|罐|支|把|件|枚|片|束|扎|千克|公斤|克|毫升|ml|升|l)/i.test(tail);
+  if (numbers.length < 2 && !hasUnit) return null;
+  const qtyMatch = tail.match(/^(\d+(?:[.,]\d{1,3})?)\s*(kg|g|斤|两|个|袋|盒|瓶|包|份|块|颗|根|条|只|箱|听|罐|支|把|件|枚|片|束|扎|千克|公斤|克|毫升|ml|升|l)?/i);
+  if (!qtyMatch) return null;
+  const rawQty = qtyMatch[1].replace(',', '.');
+  const value = Number(rawQty);
+  if (!(value > 0 && value <= 10000)) return null;
+  let quantity = Math.round(value * 1000) / 1000;
+  let unit = qtyMatch[2] ? normalizeUnit(qtyMatch[2]) : null;
+  if (!unit && rawQty.split('.')[1]?.length === 3) {
+    if (quantity >= 10) return { name, quantity: null, unit: null };
+    unit = 'kg';
+  }
+  return { name, quantity, unit };
+}
+
 function extractQtyAndUnit(text) {
+  const concatenated = splitNumericTail(text);
+  if (concatenated) return concatenated;
   let cleaned = stripTrailingPrices(text);
   let quantity = null;
   let unit = null;
@@ -56,8 +80,8 @@ function extractQtyAndUnit(text) {
 
 function looksLikeProductLine(line) {
   if (!/[\u3400-\u9fffA-Za-z]/.test(line)) return false;
-  if (/(?:购物袋|塑料袋|环保袋|手提袋|包装袋|打包费|包装费|配送费|餐具|筷子|纸巾|抽纸|卷纸|湿巾|垃圾袋|洗洁精|洗衣液|肥皂|香皂|洗发水|沐浴露|牙膏|牙刷|电池|保鲜膜|保鲜袋|会员卡|储值卡|优惠券|满减|代金券)/.test(line)) return false;
-  if (/^(?:合计|总计|小计|应付|实付|件数|支付方式|找零|收款金额|实收|实付金额|收银|时间|日期|门店|电话|地址|机号|会员|单号|流水|微信|支付宝|优惠|折扣|积分|交易|订单|票号|欢迎光临|谢谢惠顾)/.test(line)) return false;
+  if (/(?:购物袋|塑料袋|环保袋|手提袋|包装袋|打包费|包装费|配送费|餐具|筷子|纸巾|抽纸|卷纸|湿巾|垃圾袋|洗洁精|洗衣液|肥皂|香皂|洗发水|沐浴露|牙膏|牙刷|电池|保鲜膜|保鲜袋|会员卡|储值卡|优惠券|满减|代金券|ticket|receipt|tax|subtotal|total|discount|payment|cash|change|edc|card|visa|master|debit|service charge)/i.test(line)) return false;
+  if (/^(?:合计|总计|小计|应付|实付|件数|支付方式|找零|收款金额|实收|实付金额|收银|时间|日期|门店|电话|地址|机号|会员|单号|流水|微信|支付宝|优惠|折扣|积分|交易|订单|票号|欢迎光临|谢谢惠顾|total|subtotal|tax|discount|payment|cash|change|balance|amount|net|gross|service|bill|receipt|invoice|order|cashier|server|table|date|time|phone|address|store|shop|member|point|promo|thank|welcome|edc|visa|master|debit|qty|quantity|item|price|unit price)/i.test(line)) return false;
   if (/(?:品名|商品名称|数量|单价|金额)/.test(line) && !/\d{4}/.test(line)) return false;
   return /\d/.test(line) || /(?:kg|g|斤|两|个|袋|盒|瓶|包|份|块|颗|根|条|只|箱|听|罐|支|把|件|枚|片|束|扎)/i.test(line);
 }
@@ -68,9 +92,14 @@ function receiptRows(lines) {
   let inTable = false;
   for (const raw of lines) {
     const line = raw.normalize('NFKC').trim().replace(/([\u3400-\u9fff])\s+(?=[\u3400-\u9fff])/g, '$1');
-    if (rows.length && (line === '小计' || /^(?:合计|总计|小计|应付|实付|件数|支付方式|找零|收款金额|实收|实付金额)/.test(line))) break;
+    if (rows.length && (line === '小计' || /^(?:合计|总计|小计|应付|实付|件数|支付方式|找零|收款金额|实收|实付金额|total|subtotal|tax|discount|payment|cash|change|balance|amount|net|gross|service|bill|receipt|invoice|order|sub|1otal)/i.test(line))) break;
+    if (/^\s*(?:\d+(?:\.\d+)?\s*[xX×]\s*(?:@|\d|items?)(?:\s+[\d.,]+)?|[\d\s.,@xX×:()\-]+)\s*$/i.test(line)) continue;
+    if (/(?:^|\b)(?:sub\s*total|total|tax|discount|payment|cash|change|balance|edc|card|visa|master|debit|tendered|amount\s*due|invoice|receipt)\b/i.test(line)) {
+      if (rows.length) break;
+      continue;
+    }
     if (/(?:品名|商品名称|数量|单价|金额)/.test(line) && !/\d{4}/.test(line)) { inTable = true; continue; }
-    if (/^(?:收银|时间|日期|门店|电话|地址|机号|会员|优惠|折扣|积分|单号|流水|微信|支付宝|交易|订单|票号|欢迎光临|谢谢惠顾)/.test(line)) continue;
+    if (/^(?:收银|时间|日期|门店|电话|地址|机号|会员|优惠|折扣|积分|单号|流水|微信|支付宝|交易|订单|票号|欢迎光临|谢谢惠顾|cashier|server|table|date|time|phone|address|store|shop|member|point|promo|thank|welcome|edc|visa|master|debit|qty|quantity|item|price|unit price|no\b)/i.test(line)) continue;
     // OCR may insert punctuation or spaces inside a SKU. Only strip a numeric
     // prefix when it contains enough digits to be an item code.
     const sku = line.match(/^((?:\d[\s.,:;'’〔〕?？-]*){4,})([\u3400-\u9fffA-Za-z].*)$/);
@@ -80,6 +109,7 @@ function receiptRows(lines) {
     const parsed = extractQtyAndUnit(coded ? sku[2] : line);
     const name = parsed.name;
     if (!/[\u3400-\u9fffA-Za-z]/.test(name) || name.length > 80 || /^[\d\s:.,?'-]+$/.test(name)) continue;
+    if (/(?:购物袋|塑料袋|环保袋|手提袋|包装袋|打包费|包装费|配送费|餐具|筷子|纸巾|抽纸|卷纸|湿巾|垃圾袋|洗洁精|洗衣液|肥皂|香皂|洗发水|沐浴露|牙膏|牙刷|电池|保鲜膜|保鲜袋|会员卡|储值卡|优惠券|满减|代金券|ticket|receipt|tax|subtotal|total|discount|payment|cash|change|edc|card|visa|master|debit|service charge)/i.test(name)) continue;
     rows.push({ ...prepareFood({ name, quantity: parsed.quantity, unit: parsed.unit, location: '冷藏', expiry: '', source: 'manual' }), receiptLine: raw.slice(0,160) });
     if (rows.length === 20) break;
   }

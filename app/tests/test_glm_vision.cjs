@@ -54,5 +54,18 @@ test('receipt rows parse weights, units, multipliers and no-header product lines
   ]);
 });
 
+test('receipt rows stop at English totals and drop ticket/payment lines', () => {
+  const rows = receiptRows([
+    '901016 -TICKET CP',
+    '60.000 60.000',
+    'TOTAL DISC S -60.000',
+    'TAX 5.455',
+    'Subtotal 60.000',
+    'TOTAL（Qty2.0060.000',
+    '-EDC CIMB NIAGA NO:XX7730 60.000'
+  ]);
+  assert.deepEqual(rows, []);
+});
+
 test('GLM filters rare non-Chinese foods from free-text candidates',()=>{const out=parse(JSON.stringify({candidates:[{name:'鹰嘴豆'},{name:'塔可'},{name:'Taco'},{name:'苹果'}]}));assert.deepEqual(out.map(x=>x.name),['苹果']);});
 test('GLM tolerates a missing closing bracket in otherwise valid JSON',()=>{const out=parse('```json\n{"candidates":[{"name":"番茄"}}\n```');assert.deepEqual(out.map(x=>x.name),['番茄']);});

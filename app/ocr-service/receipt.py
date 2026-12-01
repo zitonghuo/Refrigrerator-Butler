@@ -16,9 +16,23 @@ MAX_SLICE_HEIGHT = 1400
 SLICE_OVERLAP = 180
 TARGET_WIDTH_MAX = 1280
 
-STOP_LINE_RE = re.compile(r"^(?:合计|总计|小计|应付|实付|件数|支付方式|找零|收款金额|实收|实付金额)")
+STOP_LINE_RE = re.compile(
+    r"^(?:合计|总计|小计|应付|实付|件数|支付方式|找零|收款金额|实收|实付金额|total|subtotal|tax|discount|payment|cash|change|balance|amount|net|gross|service|bill|receipt|invoice|order|sub\b|1otal)\b",
+    re.IGNORECASE,
+)
+FOOTER_ANY_RE = re.compile(
+    r"(?:^|\b)(?:sub\s*total|total|tax|discount|payment|cash|change|balance|edc|card|visa|master|debit|tendered|amount\s*due|invoice|receipt)\b",
+    re.IGNORECASE,
+)
+COUNT_LINE_RE = re.compile(
+    r"^\s*(?:\d+(?:\.\d+)?\s*[xX×]\s*(?:@|\d|items?)(?:\s+[\d.,]+)?|[\d\s.,@xX×:()\-]+)\s*$",
+    re.IGNORECASE,
+)
 HEADER_OR_META_RE = re.compile(
-    r"^(?:收银|时间|日期|门店|电话|地址|机号|会员|单号|流水|微信|支付宝|优惠|折扣|积分|交易|订单|票号|欢迎光临|谢谢惠顾)"
+    r"^(?:收银|时间|日期|门店|电话|地址|机号|会员|单号|流水|微信|支付宝|优惠|折扣|积分|交易|订单|票号|欢迎光临|谢谢惠顾|"
+    r"cashier|server|table|date|time|phone|address|store|shop|member|point|promo|thank|welcome|no\b|edc\b|visa|master|debit|"
+    r"qty|quantity|item|price|unit price|subtotal|tax|discount|total|cash|change|payment|balance|amount)",
+    re.IGNORECASE,
 )
 TABLE_HEADER_RE = re.compile(r"(?:品名|商品名称|货号|数量|单价|金额)")
 SKU_PREFIX_RE = re.compile(r"^((?:\d[\s.,:;'’〔〕?？-]*){4,})([\u3400-\u9fffA-Za-z].*)$")
@@ -39,6 +53,8 @@ NON_FOOD_TERMS = (
     "餐具", "筷子", "纸巾", "抽纸", "卷纸", "湿巾", "垃圾袋", "洗洁精", "洗衣液",
     "肥皂", "香皂", "洗发水", "沐浴露", "牙膏", "牙刷", "电池", "保鲜膜", "保鲜袋",
     "会员卡", "储值卡", "优惠券", "满减", "代金券",
+    "ticket", "receipt", "tax", "subtotal", "total", "discount", "payment", "cash",
+    "change", "edc", "card", "visa", "master", "debit", "service charge",
 )
 
 STORAGE_RULES = [
@@ -221,7 +237,10 @@ def cluster_boxes_to_lines(
         for idx, cell in enumerate(row):
             if idx > 0:
                 gap = cell["x1"] - row[idx - 1]["x2"]
-                parts.append(" " if gap > 0.35 * median_h else "")
+                prev_text = row[idx - 1]["text"]
+                # Always separate numeric columns, even when OCR boxes touch.
+                if gap > 0.35 * median_h or re.search(r"\d$", prev_text) or re.match(r"^\d", cell["text"]):
+                    parts.append(" ")
             parts.append(cell["text"])
         joined = "".join(parts).strip()
         if joined:
@@ -237,7 +256,8 @@ def _normalize_line(raw: str) -> str:
 
 
 def _is_non_food(name: str) -> bool:
-    return any(term in name for term in NON_FOOD_TERMS)
+    lowered = name.lower()
+    return any(term in lowered for term in NON_FOOD_TERMS)
 
 
 def _normalize_unit(raw: str) -> str:
@@ -271,12 +291,50 @@ def _strip_trailing_prices(text: str) -> str:
     return " ".join(parts).strip()
 
 
+def _split_numeric_tail(text: str) -> tuple[str, float | None, str | None] | None:
+    """Split OCR-concatenated product columns such as '莲藕0.3784.761.80'."""
+    match = re.match(r"^(.*?[\u3400-\u9fffA-Za-z])(\s*\d.*)$", text)
+    if not match:
+        return None
+    name, tail = match.group(1).strip().rstrip("xX×*").strip(), match.group(2).strip()
+    numeric = re.findall(r"\d+(?:[.,]\d{1,3})?", tail)
+    has_unit = re.search(
+        r"^\d+(?:[.,]\d{1,3})?\s*(?:kg|g|斤|两|个|袋|盒|瓶|包|份|块|颗|根|条|只|箱|听|罐|支|把|件|枚|片|束|扎|千克|公斤|克|毫升|ml|升|l)",
+        tail,
+        re.IGNORECASE,
+    )
+    if len(numeric) < 2 and not has_unit:
+        return None
+    qty_match = re.match(
+        r"^(\d+(?:[.,]\d{1,3})?)\s*(kg|g|斤|两|个|袋|盒|瓶|包|份|块|颗|根|条|只|箱|听|罐|支|把|件|枚|片|束|扎|千克|公斤|克|毫升|ml|升|l)?",
+        tail,
+        re.IGNORECASE,
+    )
+    if not qty_match:
+        return None
+    raw_qty = qty_match.group(1).replace(",", ".")
+    qty = float(raw_qty)
+    if not (0 < qty <= 10000):
+        return None
+    qty = int(qty) if qty.is_integer() else round(qty, 3)
+    unit = _normalize_unit(qty_match.group(2)) if qty_match.group(2) else None
+    if unit is None and len(raw_qty.split(".")[-1]) == 3:
+        if qty >= 10:
+            # Concatenated columns such as "32.006.00" are ambiguous; do not guess.
+            return name, None, None
+        unit = "kg"
+    return name, qty, unit
+
+
 def _extract_qty_and_unit(text: str) -> tuple[str, float | None, str | None]:
     """Extract quantity/unit from a product line before the price columns.
 
     Handles "鸡蛋 1盒", "土豆 0.500kg", "苹果 x2", "苹果 2x", "牛奶*3",
     and receipt rows such as "莲藕 0.378 4.76 1.80".
     """
+    concatenated = _split_numeric_tail(text)
+    if concatenated is not None:
+        return concatenated
     cleaned = _strip_trailing_prices(text)
     qty: float | None = None
     unit: str | None = None
@@ -358,6 +416,10 @@ def parse_receipt_lines(lines: list[str]) -> list[dict[str, Any]]:
             break
         if STOP_LINE_RE.match(line):
             break
+        if FOOTER_ANY_RE.search(line):
+            if rows:
+                break
+            continue
         if TABLE_HEADER_RE.search(line) and not re.search(r"\d{4}", line):
             in_table = True
             continue
@@ -374,6 +436,9 @@ def parse_receipt_lines(lines: list[str]) -> list[dict[str, Any]]:
                     rows[-1]["unit"] = explicit_unit
                 rows[-1]["receiptLine"] = (rows[-1]["receiptLine"] + " | " + raw)[:160]
                 continue
+
+        if COUNT_LINE_RE.match(line):
+            continue
 
         sku = SKU_PREFIX_RE.match(line)
         coded = sku is not None
