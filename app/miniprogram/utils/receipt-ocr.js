@@ -1,24 +1,86 @@
 const { prepareFood } = require('./food-units');
 
+const PRICE_TOKEN = /^[¥￥]?[-+]?\d+(?:[.,]\d{2,3})?\s*元?$/;
+const QTY_UNIT = /(?:^|\s)(\d+(?:[.,]\d{1,3})?)\s*(kg|g|斤|两|个|袋|盒|瓶|包|份|块|颗|根|条|只|箱|听|罐|支|把|件|枚|片|束|扎|千克|公斤|克|毫升|ml|升|l)\s*$/i;
+
+function normalizeUnit(unit) {
+  const value = unit.trim().toLowerCase();
+  if (value === '千克' || value === '公斤' || value === 'kg') return 'kg';
+  if (value === '克' || value === 'g') return 'g';
+  if (value === '毫升' || value === 'ml') return 'ml';
+  if (value === '升' || value === 'l') return 'L';
+  return unit;
+}
+
+function stripTrailingPrices(text) {
+  const parts = text.trim().split(/\s+/);
+  while (parts.length >= 2 && PRICE_TOKEN.test(parts[parts.length - 1])) {
+    const numeric = parts.filter(part => /\d/.test(part)).length;
+    const decimals = (parts[parts.length - 1].match(/[.,](\d{2,3})/) || [])[1];
+    if (numeric <= 1 && decimals?.length !== 2) break;
+    parts.pop();
+  }
+  return parts.join(' ').trim();
+}
+
+function extractQtyAndUnit(text) {
+  let cleaned = stripTrailingPrices(text);
+  let quantity = null;
+  let unit = null;
+  const withUnit = cleaned.match(QTY_UNIT);
+  if (withUnit) {
+    const value = Number(withUnit[1].replace(',', '.'));
+    if (value > 0 && value <= 10000) {
+      quantity = Math.round(value * 1000) / 1000;
+      unit = normalizeUnit(withUnit[2]);
+    }
+    cleaned = cleaned.slice(0, withUnit.index).trim();
+  } else {
+    const multiplier = cleaned.match(/(?:^|\s)[xX×*]\s*(\d+(?:\.\d{1,3})?)\s*$/)
+      || cleaned.match(/(?:^|\s)(\d+(?:\.\d{1,3})?)\s*[xX×*]\s*$/);
+    if (multiplier) {
+      const value = Number(multiplier[1]);
+      if (value > 0 && value <= 10000) quantity = Math.round(value * 1000) / 1000;
+      cleaned = cleaned.slice(0, multiplier.index).trim();
+    } else {
+      const bare = cleaned.match(/(?:^|\s)(\d+(?:[.,]\d{1,3})?)\s*$/);
+      if (bare) {
+        const value = Number(bare[1].replace(',', '.'));
+        if (value > 0 && value <= 10000) quantity = Math.round(value * 1000) / 1000;
+        cleaned = cleaned.slice(0, bare.index).trim();
+      }
+    }
+  }
+  return { name: cleaned.replace(/[.,。，]+$/, '').trim(), quantity, unit };
+}
+
+function looksLikeProductLine(line) {
+  if (!/[\u3400-\u9fffA-Za-z]/.test(line)) return false;
+  if (/(?:购物袋|塑料袋|环保袋|手提袋|包装袋|打包费|包装费|配送费|餐具|筷子|纸巾|抽纸|卷纸|湿巾|垃圾袋|洗洁精|洗衣液|肥皂|香皂|洗发水|沐浴露|牙膏|牙刷|电池|保鲜膜|保鲜袋|会员卡|储值卡|优惠券|满减|代金券)/.test(line)) return false;
+  if (/^(?:合计|总计|小计|应付|实付|件数|支付方式|找零|收款金额|实收|实付金额|收银|时间|日期|门店|电话|地址|机号|会员|单号|流水|微信|支付宝|优惠|折扣|积分|交易|订单|票号|欢迎光临|谢谢惠顾)/.test(line)) return false;
+  if (/(?:品名|商品名称|数量|单价|金额)/.test(line) && !/\d{4}/.test(line)) return false;
+  return /\d/.test(line) || /(?:kg|g|斤|两|个|袋|盒|瓶|包|份|块|颗|根|条|只|箱|听|罐|支|把|件|枚|片|束|扎)/i.test(line);
+}
+
 // Keep the printed text beside the editable candidate. Never expand an uncertain word.
 function receiptRows(lines) {
   const rows = [];
   let inTable = false;
   for (const raw of lines) {
     const line = raw.normalize('NFKC').trim().replace(/([\u3400-\u9fff])\s+(?=[\u3400-\u9fff])/g, '$1');
-    if (rows.length && line === '小计') break;
-    if (/^(?:合计|总计|应付|实付|件数|支付方式|找零|收款金额)/.test(line)) break;
-    if (/品名|商品名称|数量|单价/.test(line) && !/\d{4}/.test(line)) { inTable = true; continue; }
-    if (/^(?:收银|时间|日期|门店|电话|地址|机号|会员|小计|优惠)/.test(line)) continue;
+    if (rows.length && (line === '小计' || /^(?:合计|总计|小计|应付|实付|件数|支付方式|找零|收款金额|实收|实付金额)/.test(line))) break;
+    if (/(?:品名|商品名称|数量|单价|金额)/.test(line) && !/\d{4}/.test(line)) { inTable = true; continue; }
+    if (/^(?:收银|时间|日期|门店|电话|地址|机号|会员|优惠|折扣|积分|单号|流水|微信|支付宝|交易|订单|票号|欢迎光临|谢谢惠顾)/.test(line)) continue;
     // OCR may insert punctuation or spaces inside a SKU. Only strip a numeric
     // prefix when it contains enough digits to be an item code.
-    const sku = line.match(/((?:\d[\s.,:;'’〔〕?？-]*){4,})([\u3400-\u9fffA-Za-z].*)$/);
+    const sku = line.match(/^((?:\d[\s.,:;'’〔〕?？-]*){4,})([\u3400-\u9fffA-Za-z].*)$/);
     const coded = Boolean(sku);
-    if (!coded && !inTable) continue;
+    if (!coded && !inTable && !looksLikeProductLine(line)) continue;
     if (!coded && /^[^\u3400-\u9fffA-Za-z]*[?'’:]/.test(line)) continue;
-    const name = (coded ? sku[2] : line).split(/\s+\d+[.,]\d{2,3}(?:\s|$)/)[0].trim().replace(/[.,。，]+$/, '');
+    const parsed = extractQtyAndUnit(coded ? sku[2] : line);
+    const name = parsed.name;
     if (!/[\u3400-\u9fffA-Za-z]/.test(name) || name.length > 80 || /^[\d\s:.,?'-]+$/.test(name)) continue;
-    rows.push({ ...prepareFood({ name, quantity: null, location: '冷藏', expiry: '', source: 'manual' }), receiptLine: raw.slice(0,160) });
+    rows.push({ ...prepareFood({ name, quantity: parsed.quantity, unit: parsed.unit, location: '冷藏', expiry: '', source: 'manual' }), receiptLine: raw.slice(0,160) });
     if (rows.length === 20) break;
   }
   return rows;

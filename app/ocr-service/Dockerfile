@@ -4,7 +4,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 libgli
 WORKDIR /app
 COPY requirements.txt .
 RUN pip install -r requirements.txt
-COPY app.py .
+COPY app.py receipt.py ./
 RUN useradd --create-home ocr
 USER ocr
 EXPOSE 8080

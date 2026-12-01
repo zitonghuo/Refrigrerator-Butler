@@ -1,0 +1,7 @@
+rapidocr>=3.4.0,<4.0
+onnxruntime>=1.20.0
+fastapi>=0.115.0
+uvicorn>=0.34.0
+Pillow>=11.0.0
+opencv-python-headless>=4.10.0
+numpy>=2.0.0

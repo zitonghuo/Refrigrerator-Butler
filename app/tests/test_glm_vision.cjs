@@ -37,5 +37,22 @@ test('receipt rows keep printed words, exclude price lines and split OCR-fragmen
   assert.deepEqual(receiptRows(lines).map(row => row.name), ['莲藕','油菜苔','黄瓜']);
 });
 
+test('receipt rows parse weights, units, multipliers and no-header product lines', () => {
+  const rows = receiptRows([
+    '金针菇 2袋 5.00 10.00',
+    '土豆 0.500kg 5.00 2.50',
+    '苹果 x2 3.50 7.00',
+    '牛奶 12.80',
+    '购物袋 1 0.50 0.50',
+    '合计 20.00'
+  ]);
+  assert.deepEqual(rows.map(row => [row.name, row.quantity, row.unit]), [
+    ['金针菇', 2, '袋'],
+    ['土豆', 0.5, 'kg'],
+    ['苹果', 2, '个'],
+    ['牛奶', null, 'mL']
+  ]);
+});
+
 test('GLM filters rare non-Chinese foods from free-text candidates',()=>{const out=parse(JSON.stringify({candidates:[{name:'鹰嘴豆'},{name:'塔可'},{name:'Taco'},{name:'苹果'}]}));assert.deepEqual(out.map(x=>x.name),['苹果']);});
 test('GLM tolerates a missing closing bracket in otherwise valid JSON',()=>{const out=parse('```json\n{"candidates":[{"name":"番茄"}}\n```');assert.deepEqual(out.map(x=>x.name),['番茄']);});
