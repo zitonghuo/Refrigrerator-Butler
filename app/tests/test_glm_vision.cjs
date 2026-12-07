@@ -165,3 +165,111 @@ test('receipt-lines prefers configured ocr-service and falls back to GLM on outa
  const fbRes=await g.run({...g.event,data:{...g.event.data,kind:'receipt-lines'}},{});
  assert.equal(fbRes.ok,true);assert.equal(fallbackCalls.length,2);assert.deepEqual(receiptRows(fbRes.data.lines).map(r=>r.name),['土豆']);
 });
+
+test('video count fusion takes cross-frame max, isolates per-frame conflicts, merges aliases and protects uncountables',()=>{
+ const {applyVideoCounts}=require('../cloudfunctions/fridgeApi/count-fusion');
+ const rows=parse('{"candidates":[{"name":"苹果"},{"name":"梨"},{"name":"西红柿"},{"name":"番茄"},{"name":"牛肉"},{"name":"黄瓜"},{"name":"桃子"}]}');
+ const raw={candidates:[
+  {name:'苹果',frames:[{frame:1,ids:[1,2,2,99]},{frame:2,ids:[1,2,3]},{frame:3,ids:[1]},{frame:9,ids:[1,2,3,4]}]},
+  {name:'梨',frames:[{frame:1,ids:[2,3]},{frame:2,ids:[4]}]},
+  {name:'西红柿',frames:[{frame:1,ids:[4]}]},
+  {name:'番茄',frames:[{frame:2,ids:[5,6]}]},
+  {name:'牛肉',frames:[{frame:1,ids:[5]},{frame:2,ids:[7]}],quantity:500},
+  {name:'黄瓜',frames:[]},
+  {name:'桃子',frames:[{frame:3,ids:[1]}]},
+ ]};
+ const merged=applyVideoCounts(rows,raw,[5,7,1]);
+ const byName=Object.fromEntries(merged.map(r=>[r.name,r]));
+ assert.equal(merged.length,6); // 西红柿 + 番茄 deduplicated into 番茄
+ // Frame 1: apple={1} (id 2 conflicts with pear), Frame 2: apple={1,2,3}, Frame 3: apple={} (id 1 conflicts with peach) -> max=3 (not sum!)
+ assert.equal(byName['苹果'].quantity,3);
+ assert.equal(byName['苹果'].unit,'个');
+ assert.deepEqual(byName['苹果'].frameCounts,[1,3,0]);
+ assert.equal(byName['苹果'].conflictCount,2);
+ // Pear: frame 1={3} (1), frame 2={4} (1) -> max=1
+ assert.equal(byName['梨'].quantity,1);
+ assert.equal(byName['梨'].conflictCount,1);
+ // Alias merged: frame 1={4} (1), frame 2={5,6} (2) -> max=2
+ assert.equal(byName['番茄'].quantity,2);
+ assert.deepEqual(byName['番茄'].frameCounts,[1,2,0]);
+ // Uncountable keeps null quantity even when detected
+ assert.equal(byName['牛肉'].quantity,null);
+ assert.equal(byName['牛肉'].detectedCount,1);
+ // Unboxed item has manual prompt note
+ assert.equal(byName['黄瓜'].quantity,null);
+ assert.match(byName['黄瓜'].countNote,/未获得可核对/);
+ // Pure conflict exposes rival as alternative
+ assert.equal(byName['桃子'].quantity,null);
+ assert.equal(byName['桃子'].conflictCount,1);
+ assert.deepEqual(byName['桃子'].alternatives,['苹果']);
+});
+
+test('video recognition batches frames into one counter call, one multi-image GLM call, and one quota credit',async()=>{
+ const {VIDEO_CONSENT}=require('../cloudfunctions/fridgeApi/glm-vision');
+ const calls=[];
+ const f=setup({
+  env:{GLM_VISION_READY:'true',ZHIPU_API_KEY:'test',COUNTING_READY:'true',COUNTING_URL:'https://counter.example/count',COUNTING_TOKEN:'video-counter-secret'},
+  request:async(url,options)=>{
+   calls.push({url,body:JSON.parse(options.body),timeoutMs:options.timeoutMs,auth:options.headers.Authorization});
+   if(url.includes('counter.example')){
+    assert.equal(options.headers.Authorization,'Bearer video-counter-secret');
+    assert.equal(options.timeoutMs,8000);
+    return new Response(JSON.stringify({
+     engine:'instance-counter-batch',
+     frames:[
+      {frame:1,objects:[{id:1},{id:2}],imageBase64:f.event.data.imageBase64},
+      {frame:2,objects:[{id:1},{id:2},{id:3}],imageBase64:f.event.data.imageBase64},
+      {frame:3,objects:[],imageBase64:f.event.data.imageBase64},
+     ]
+    }));
+   }
+   return new Response(JSON.stringify({choices:[{message:{content:JSON.stringify({candidates:[
+    {name:'苹果',frames:[{frame:1,ids:[1,2]},{frame:2,ids:[1,2,3]}]},
+    {name:'牛奶',frames:[]}
+   ]})}}]}));
+  }
+ });
+ const status=await f.run({action:'vision.status'},{});
+ assert.equal(status.data.videoConsentVersion,VIDEO_CONSENT);
+
+ const img=f.event.data.imageBase64;
+ const res=await f.run({action:'vision.recognize',data:{kind:'video',images:[img,img,img],counting:true,consentVersion:VIDEO_CONSENT}},{});
+ assert.equal(res.ok,true);
+ assert.equal(res.data.kind,'video');
+ assert.equal(res.data.frames,3);
+ assert.equal(res.data.countingStatus,'available');
+ assert.equal(calls.length,2);
+ assert.equal(calls[0].body.images.length,3);
+ const glmImages=calls[1].body.messages[0].content.filter(c=>c.type==='image_url');
+ assert.equal(glmImages.length,3);
+ assert.equal(f.user().glmUsage.count,1);
+ assert.equal(JSON.stringify(res).includes('video-counter-secret'),false);
+ assert.deepEqual(res.data.candidates.map(c=>[c.name,c.quantity]),[['苹果',3],['牛奶',null]]);
+});
+
+test('video recognition falls back to pure GLM on counter outage and validates consent/frame bounds',async()=>{
+ const {VIDEO_CONSENT}=require('../cloudfunctions/fridgeApi/glm-vision');
+ const f=setup({
+  env:{GLM_VISION_READY:'true',ZHIPU_API_KEY:'test',COUNTING_READY:'true',COUNTING_URL:'https://counter.example/count',COUNTING_TOKEN:'secret'},
+  request:async(url)=>{
+   if(url.includes('counter.example'))throw Error('counter down');
+   return new Response(JSON.stringify({choices:[{message:{content:'{"candidates":[{"name":"香蕉","quantity":8}]}'}}]}));
+  }
+ });
+ const img=f.event.data.imageBase64;
+ assert.equal((await f.run({action:'vision.recognize',data:{kind:'video',images:[img],consentVersion:CONSENT}},{})).error.code,'INVALID');
+ assert.equal((await f.run({action:'vision.recognize',data:{kind:'video',images:[],consentVersion:VIDEO_CONSENT}},{})).error.code,'INVALID');
+ assert.equal((await f.run({action:'vision.recognize',data:{kind:'video',images:[img,img,img,img,img,img],consentVersion:VIDEO_CONSENT}},{})).error.code,'INVALID');
+ assert.equal((await f.run({action:'vision.recognize',data:{kind:'video',images:['not-b64!'],consentVersion:VIDEO_CONSENT}},{})).error.code,'INVALID');
+ assert.equal(f.user().glmUsage,undefined);
+
+ const bigImg=Buffer.concat([Buffer.from([255,216,255]),Buffer.alloc(102*1024)]).toString('base64'); // ~136KB each -> 4*136KB > 520KB total
+ assert.equal((await f.run({action:'vision.recognize',data:{kind:'video',images:[bigImg,bigImg,bigImg,bigImg],consentVersion:VIDEO_CONSENT}},{})).error.code,'INVALID');
+
+ const okRes=await f.run({action:'vision.recognize',data:{kind:'video',images:[img,img],counting:true,consentVersion:VIDEO_CONSENT}},{});
+ assert.equal(okRes.ok,true);
+ assert.equal(okRes.data.countingStatus,'unavailable');
+ assert.equal(okRes.data.candidates[0].name,'香蕉');
+ assert.equal(okRes.data.candidates[0].quantity,null);
+ assert.match(okRes.data.candidates[0].countNote,/计数暂不可用/);
+});

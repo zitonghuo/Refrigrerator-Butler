@@ -17,7 +17,31 @@
     <view wx:if="{{local.kind==='image'}}" class="detail">智谱判断种类，计数模型辅助统计可见目标；结果可在下方修改，确认后入库。</view>
     <button wx:if="{{local.kind==='image'}}" bindtap="recognizeGlm" loading="{{busy}}" disabled="{{busy || loading}}">识别食材并计数</button>
     <button wx:if="{{local.kind==='image'}}" data-kind="receipt" bindtap="recognizeGlm" loading="{{busy}}" disabled="{{busy}}">{{receiptProgress || '识别小票商品名'}}</button>
+    <view wx:if="{{local.kind==='video'}}" class="detail">在本机抽取 2–5 张清晰关键帧（自动过滤模糊与重复），确认无隐私画面后再发送；整段视频仅消耗 1 次额度，数量按单帧最多可见目标估算。</view>
+    <button wx:if="{{local.kind==='video'}}" bindtap="extractFrames" loading="{{busy}}" disabled="{{busy || loading}}">{{videoProgress || '提取关键帧并预览'}}</button>
+    <button wx:if="{{local.kind==='video' && !videoDecodeError}}" class="secondary" bindtap="pickMultiPhotos" disabled="{{busy || loading}}">改选 2–5 张照片</button>
+    <view wx:if="{{local.kind==='video' && videoDecodeError}}" class="decode-fallback">
+      <view class="error">{{videoDecodeError}}</view>
+      <view class="detail">为避免误把单张封面当作整段视频结果，系统不会自动降级。你可以改选多张照片，或手动确认仅识别封面 1 帧：</view>
+      <button bindtap="pickMultiPhotos" disabled="{{busy}}">改选 2–5 张照片</button>
+      <button wx:if="{{local.thumbPath}}" class="secondary" bindtap="useVideoThumb" disabled="{{busy}}">仅识别封面帧（1 帧）</button>
+    </view>
     <button class="secondary" bindtap="saveLocal" disabled="{{busy}}">保存到手机相册</button><button class="secondary" bindtap="clearLocal" disabled="{{busy}}">清除本次预览</button>
+  </view>
+  <view wx:if="{{videoFrames.length}}" class="panel">
+    <view class="section-title">待识别关键帧（{{videoFrames.length}}/5）</view>
+    <view wx:if="{{videoSource==='thumb'}}" class="error">仅使用视频封面 1 帧，不代表整段视频内容。</view>
+    <view class="detail">发送前请点击放大检查，可先移除模糊或含人脸、快递单等隐私的画面。</view>
+    <scroll-view scroll-x class="frame-strip">
+      <view class="frame-strip-inner">
+        <view wx:for="{{videoFrames}}" wx:key="index" class="frame-card">
+          <image src="{{item.path}}" mode="aspectFill" class="frame-thumb" data-index="{{index}}" bindtap="previewVideoFrame"/>
+          <view class="frame-meta">{{item.label}} · {{item.sizeKb}}KB</view>
+          <button class="text-button danger frame-remove" data-index="{{index}}" bindtap="removeVideoFrame" disabled="{{busy}}">移除</button>
+        </view>
+      </view>
+    </scroll-view>
+    <button bindtap="recognizeVideo" loading="{{busy}}" disabled="{{busy || loading}}">识别以上 {{videoFrames.length}} 帧食材</button>
   </view>
   <view class="detail">{{status}}</view>
   <view wx:if="{{preview}}" class="panel">

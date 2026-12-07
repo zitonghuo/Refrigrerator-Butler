@@ -105,4 +105,83 @@ function applyCounts(rows, raw, objectCount) {
   });
 }
 
-module.exports = { applyCounts, canonicalName, countableUnit };
+function applyVideoCounts(rows, raw, frameObjectCounts) {
+  const counts = Array.isArray(frameObjectCounts) ? frameObjectCounts : [];
+  const totalFrames = counts.length;
+  const claimantsByFrame = counts.map(() => new Map());
+  const items = Array.isArray(raw?.candidates) ? raw.candidates : [];
+
+  for (const item of items) {
+    const key = canonicalName(item?.name);
+    if (!key || !Array.isArray(item.frames)) continue;
+    for (const entry of item.frames) {
+      const frameNo = entry?.frame;
+      if (!Number.isInteger(frameNo) || frameNo < 1 || frameNo > totalFrames) continue;
+      if (!Array.isArray(entry.ids)) continue;
+      const limit = counts[frameNo - 1];
+      const frameMap = claimantsByFrame[frameNo - 1];
+      for (const id of new Set(entry.ids)) {
+        if (!Number.isInteger(id) || id < 1 || id > limit) continue;
+        if (!frameMap.has(id)) frameMap.set(id, new Set());
+        frameMap.get(id).add(key);
+      }
+    }
+  }
+
+  const seenCanonical = new Set();
+  const dedupedRows = [];
+  for (const row of rows) {
+    const key = canonicalName(row.name);
+    if (!key || seenCanonical.has(key)) continue;
+    seenCanonical.add(key);
+    dedupedRows.push({ ...row, name: key });
+  }
+
+  return dedupedRows.map(row => {
+    const frameCounts = [];
+    let maxCount = 0;
+    let conflictCount = 0;
+    const rivals = new Set();
+
+    for (let f = 0; f < totalFrames; f++) {
+      let unambiguous = 0;
+      for (const names of claimantsByFrame[f].values()) {
+        if (!names.has(row.name)) continue;
+        if (names.size === 1) {
+          unambiguous++;
+        } else {
+          conflictCount++;
+          for (const other of names) if (other !== row.name) rivals.add(other);
+        }
+      }
+      frameCounts.push(unambiguous);
+      if (unambiguous > maxCount) maxCount = unambiguous;
+    }
+
+    const unit = countableUnit(row.name);
+    if (maxCount === 0 && conflictCount === 0) {
+      return { ...row, countNote: '数量待填写：各帧均未获得可核对的检测目标' };
+    }
+    if (maxCount === 0) {
+      return {
+        ...row,
+        conflictCount,
+        ...(rivals.size ? { alternatives: [...rivals].slice(0, 2) } : {}),
+        countNote: '有 ' + conflictCount + ' 处检测目标归属存在争议，请核对名称与数量',
+      };
+    }
+    const frameLabel = totalFrames > 1 ? '（共 ' + totalFrames + ' 帧）' : '';
+    const conflictHint = conflictCount ? '（另有 ' + conflictCount + ' 处争议目标请核对）' : '';
+    return {
+      ...row,
+      detectedCount: maxCount,
+      frameCounts,
+      ...(conflictCount ? { conflictCount } : {}),
+      countNote: '单帧最多检测到 ' + maxCount + ' 个可见目标' + frameLabel + '，请核对遮挡、分层与漏检' + conflictHint,
+      quantity: unit ? maxCount : null,
+      unit: unit || row.unit,
+    };
+  });
+}
+
+module.exports = { applyCounts, applyVideoCounts, canonicalName, countableUnit };

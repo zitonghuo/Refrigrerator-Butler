@@ -5,7 +5,7 @@ const parseLabel = require('../../utils/label-parser');
 
 const invoke = (method, options) => new Promise((resolve, reject) => wx[method]({ ...options, success: resolve, fail: reject }));
 Page({
-  data: { units, locations: ['冷藏','冷冻','常温'], cloudEnabled: config.mediaCloudEnabled === true, loading: false, busy: false, error: '', items: [], local: null, selected: '', preview: null, suggestion: null, foods: null, confirmed: false, itemId: '', status: '' },
+  data: { units, locations: ['冷藏','冷冻','常温'], cloudEnabled: config.mediaCloudEnabled === true, loading: false, busy: false, error: '', items: [], local: null, selected: '', preview: null, suggestion: null, foods: null, confirmed: false, itemId: '', status: '', videoFrames: [], videoSource: '', videoDecodeError: '', videoProgress: '' },
   onLoad(query) { this.setData({ itemId: query.itemId || '' }); },
   onShow() { this.refresh(); },
   onHide() { this.setData({ preview: null }); },
@@ -28,7 +28,14 @@ Page({
         const f = result.tempFiles[0];
         if (!f || f.size > (kind === 'image' ? 4 : 12) * 1024 * 1024 || (kind === 'video' && f.duration > 30.5)) throw Error('照片最多 4 MB；视频最多 30 秒、12 MB，请缩短或压缩后选择。');
         this.uploadTask = null;
-        this.setData({ local: { path: f.tempFilePath, size: f.size, kind }, preview: null, suggestion: null, foods: null, confirmed: false, selected: '', status: this.data.cloudEnabled ? '已选择，点击上传保存。' : '已选好，可以在此查看。当前为临时预览，不会上传或自动保存。' });
+        this.setData({
+          local: { path: f.tempFilePath, size: f.size, kind, duration: f.duration || 0, thumbPath: f.thumbTempFilePath || '' },
+          preview: null, suggestion: null, foods: null, confirmed: false, selected: '',
+          videoFrames: [], videoSource: '', videoDecodeError: '', videoProgress: '',
+          status: kind === 'video'
+            ? '已选好视频，点击“提取关键帧”在本机抽帧预览，确认无隐私画面后再发送识别。'
+            : (this.data.cloudEnabled ? '已选择，点击上传保存。' : '已选好，可以在此查看。当前为临时预览，不会上传或自动保存。')
+        });
       } catch (error) {
         if (/cancel/.test(error.errMsg || '')) return;
         throw Error(error.message || '无法使用相机或相册，请检查微信权限后重试。');
@@ -42,7 +49,130 @@ Page({
   clearLocal() {
     if (this.data.busy) return;
     this.uploadTask = null;
-    this.setData({ local: null, foods: null, suggestion: null, confirmed: false, selected: '', error: '', status: '' });
+    this.setData({ local: null, foods: null, suggestion: null, confirmed: false, selected: '', error: '', status: '', videoFrames: [], videoSource: '', videoDecodeError: '', videoProgress: '' });
+  },
+  extractFrames() {
+    const local = this.data.local;
+    if (!local || local.kind !== 'video') return;
+    return api.run(this, async () => {
+      this.setData({ videoFrames: [], videoSource: '', videoDecodeError: '', videoProgress: '正在准备抽帧…', foods: null, suggestion: null, confirmed: false, status: '正在本机提取清晰关键帧，不会上传原视频…' });
+      try {
+        const result = await require('../../utils/video-frames').extractVideoFrames(
+          local.path,
+          local.duration || 0,
+          text => this.setData({ videoProgress: text })
+        );
+        const m = result.meta;
+        this.setData({
+          videoFrames: result.frames,
+          videoSource: 'video',
+          videoDecodeError: '',
+          videoProgress: '',
+          status: '已从 ' + m.sampled + ' 张采样画面中选出 ' + m.selected + ' 张关键帧（过滤模糊 ' + m.rejectedBlur + ' 张、重复 ' + m.rejectedDup + ' 张，共约 ' + m.totalKb + ' KB）。请检查并移除含隐私或模糊的画面后发送识别。',
+        });
+      } catch (error) {
+        this.setData({
+          videoFrames: [],
+          videoSource: '',
+          videoProgress: '',
+          videoDecodeError: (error && error.message) || '本机视频抽帧失败，未自动改用封面帧。请改选 2–5 张照片或仅识别封面帧。',
+          status: '',
+        });
+      }
+    });
+  },
+  pickMultiPhotos() {
+    return api.run(this, async () => {
+      try {
+        if (wx.requirePrivacyAuthorize) await invoke('requirePrivacyAuthorize', {});
+        const result = await invoke('chooseMedia', { count: 5, mediaType: ['image'], sourceType: ['camera', 'album'], sizeType: ['compressed'], camera: 'back' });
+        const files = (result.tempFiles || []).slice(0, 5);
+        if (!files.length) return;
+        this.setData({ videoProgress: '正在压缩已选照片…', videoDecodeError: '', foods: null, suggestion: null, confirmed: false });
+        const frames = await require('../../utils/video-frames').preparePhotoFrames(files.map(f => f.tempFilePath), '照片');
+        const totalKb = frames.reduce((sum, f) => sum + f.sizeKb, 0);
+        this.setData({
+          videoFrames: frames,
+          videoSource: 'photos',
+          videoDecodeError: '',
+          videoProgress: '',
+          status: '已准备 ' + frames.length + ' 张多角度照片（共约 ' + totalKb + ' KB），可移除不需要的画面后一并识别去重。',
+        });
+      } catch (error) {
+        this.setData({ videoProgress: '' });
+        if (/cancel/.test(error && error.errMsg ? error.errMsg : '')) return;
+        throw Error((error && error.message) || '选择多张照片失败，请检查微信权限后重试。');
+      }
+    });
+  },
+  useVideoThumb() {
+    const local = this.data.local;
+    if (!local || local.kind !== 'video' || !local.thumbPath) return;
+    return api.run(this, async () => {
+      this.setData({ videoProgress: '正在准备封面帧…', foods: null, suggestion: null, confirmed: false });
+      try {
+        const frames = await require('../../utils/video-frames').preparePhotoFrames([local.thumbPath], '封面帧');
+        this.setData({
+          videoFrames: frames,
+          videoSource: 'thumb',
+          videoDecodeError: '',
+          videoProgress: '',
+          status: '仅使用视频封面 1 帧，不代表整段视频。如需完整扫拍请改选 2–5 张照片。',
+        });
+      } finally {
+        this.setData({ videoProgress: '' });
+      }
+    });
+  },
+  previewVideoFrame(e) {
+    const frames = this.data.videoFrames || [];
+    const idx = Number(e.currentTarget.dataset.index);
+    if (!frames[idx]) return;
+    wx.previewImage({ current: frames[idx].path, urls: frames.map(f => f.path) });
+  },
+  removeVideoFrame(e) {
+    if (this.data.busy) return;
+    const idx = Number(e.currentTarget.dataset.index);
+    const frames = (this.data.videoFrames || []).filter((_, i) => i !== idx);
+    this.setData({
+      videoFrames: frames,
+      videoSource: frames.length ? this.data.videoSource : '',
+      status: frames.length ? '已移除该帧，剩余 ' + frames.length + ' 帧待识别。' : '已移除全部待识别关键帧。',
+    });
+  },
+  recognizeVideo() {
+    const frames = this.data.videoFrames || [];
+    if (!frames.length) return;
+    return api.run(this, async () => {
+      if (!await api.ensure()) return;
+      const ready = await api.call('vision.status');
+      if (!ready.ready) throw Error('智谱照片识别尚未配置，暂时可以手动录入。');
+      if (!ready.videoConsentVersion) throw Error('请先部署新版 fridgeApi 云函数，以启用视频多帧识别。');
+      const sourceNote = this.data.videoSource === 'thumb'
+        ? '注意：当前仅发送视频封面 1 帧，无法覆盖整段视频。'
+        : '本次仅发送已保留的 ' + frames.length + ' 张压缩关键帧（不上传原视频）。';
+      const consent = await invoke('showModal', {
+        title: '发送 ' + frames.length + ' 张关键帧识别',
+        content: sourceNote + '图片将经微信云函数交给智谱跨帧去重识别；如已开通计数服务，会先发送到小满冰箱计数服务器检测并编号（数量取单帧最多可见目标）。整次仅消耗 1 次今日识别额度。请确认已移除含人脸、快递单等隐私的画面。识别和计数都可能出错，入库前需人工核对。是否发送？',
+        confirmText: '同意发送',
+      });
+      if (!consent.confirm) return;
+      this.setData({ foods: null, suggestion: null, selected: '', confirmed: false, status: '正在综合分析 ' + frames.length + ' 帧画面，最多等待约半分钟…' });
+      let response;
+      try {
+        response = await require('../../utils/glm-vision').recognizeFrames(frames.map(f => f.base64), ready.videoConsentVersion, true);
+      } catch (error) {
+        this.setData({ status: '' });
+        throw error instanceof Error ? error : Error('多帧识别失败，请稍后重试。');
+      }
+      const foods = (response.candidates || []).map(prepareFood);
+      const thumbPrefix = this.data.videoSource === 'thumb' ? '仅识别了封面 1 帧；' : '已综合 ' + response.frames + ' 帧去重识别；';
+      const countTail = response.countingStatus === 'available' ? '数量按单帧最多可见目标估算，请核对遮挡与分层后入库。' : '计数暂不可用，请手动补充数量。';
+      this.setData({
+        foods,
+        status: foods.length ? thumbPrefix + '共找到 ' + foods.length + ' 项食材。' + countTail : thumbPrefix + '未识别到明确食材，可重新提取关键帧或改选多张照片。',
+      });
+    });
   },
   previewLocal() {
     const local = this.data.local;

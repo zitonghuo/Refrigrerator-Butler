@@ -236,7 +236,7 @@ class VisionHandler(BaseHTTPRequestHandler):
         if os.environ.get('COUNT_ONLY') == 'true' and self.path != '/count':
             self.send_json(404, {'error': 'This service only provides instance counting'})
             return
-        if self.path not in {"/recognize", "/count"}:
+        if self.path not in {"/recognize", "/count", "/count-video"}:
             self.send_json(404, {"error": "接口不存在"})
             return
         if not self.authorized():
@@ -250,10 +250,37 @@ class VisionHandler(BaseHTTPRequestHandler):
             if not isinstance(payload, dict):
                 raise ValueError("请求必须是对象")
             if self.path == "/count":
-                from .counting import count_payload
+                from .counting import count_batch_payload, count_payload
                 if self.trained is None:
                     raise ValueError('Counting model is not loaded')
-                self.send_json(200, count_payload(self.trained, payload))
+                if 'images' in payload and 'imageBase64' not in payload:
+                    self.send_json(200, count_batch_payload(self.trained, payload))
+                else:
+                    self.send_json(200, count_payload(self.trained, payload))
+            elif self.path == "/count-video":
+                from .counting import count_batch_payload
+                from .video import extract_video_bytes
+                if self.trained is None:
+                    raise ValueError('Counting model is not loaded')
+                encoded_video = payload.get('videoBase64')
+                if not isinstance(encoded_video, str) or not encoded_video:
+                    raise ValueError('Expected videoBase64 payload')
+                max_frames = payload.get('maxFrames')
+                if max_frames is not None and (not isinstance(max_frames, int) or isinstance(max_frames, bool)):
+                    raise ValueError('maxFrames must be an integer')
+                extracted = extract_video_bytes(
+                    base64.b64decode(encoded_video, validate=True),
+                    max_frames=max_frames,
+                )
+                counted = count_batch_payload(
+                    self.trained,
+                    {'images': [f['imageBase64'] for f in extracted['frames']]},
+                )
+                for row, src in zip(counted['frames'], extracted['frames']):
+                    row['timestamp_sec'] = src['timestamp_sec']
+                    row['sharpness'] = src['sharpness']
+                counted['videoMeta'] = extracted['meta']
+                self.send_json(200, counted)
             else:
                 self.send_json(200, recognize_payload(self.recognizer, payload, self.single, self.trained))
         except (ValueError, TypeError, binascii.Error, json.JSONDecodeError) as error:

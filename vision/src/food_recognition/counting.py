@@ -90,9 +90,11 @@ def _place_badge(box, badge_w, badge_h, img_w, img_h, placed):
     return best_rect
 
 
-def count_payload(recognizer, payload):
-    encoded = payload.get('imageBase64')
-    if not isinstance(encoded, str) or len(encoded) > 700000:
+MAX_BATCH_FRAMES = 5
+
+
+def _render_counted_frame(recognizer, encoded, max_input_b64=700000, max_output_b64=None):
+    if not isinstance(encoded, str) or not encoded or len(encoded) > max_input_b64:
         raise ValueError('Expected a compressed image')
     raw = base64.b64decode(encoded, validate=True)
     with Image.open(io.BytesIO(raw)) as opened:
@@ -131,7 +133,34 @@ def count_payload(recognizer, payload):
         draw.rectangle(rect, fill='black', outline='#00ff00', width=max(1, line_w // 2))
         draw.text((rect[0] + pad_x - tb[0], rect[1] + pad_y - tb[1]), label, fill='#00ff00', font_size=font_size)
         objects.append({'id': index})
-    buffer = io.BytesIO()
-    image.save(buffer, 'JPEG', quality=85)
-    return {'engine': 'instance-counter', 'objects': objects,
-            'imageBase64': base64.b64encode(buffer.getvalue()).decode('ascii')}
+
+    out_b64 = None
+    qualities = (85,) if max_output_b64 is None else (80, 68, 56, 44, 34)
+    for q in qualities:
+        buffer = io.BytesIO()
+        image.save(buffer, 'JPEG', quality=q)
+        out_b64 = base64.b64encode(buffer.getvalue()).decode('ascii')
+        if max_output_b64 is None or len(out_b64) <= max_output_b64:
+            break
+    return objects, out_b64
+
+
+def count_payload(recognizer, payload):
+    objects, out_b64 = _render_counted_frame(recognizer, payload.get('imageBase64'))
+    return {'engine': 'instance-counter', 'objects': objects, 'imageBase64': out_b64}
+
+
+def count_batch_payload(recognizer, payload):
+    images = payload.get('images')
+    if not isinstance(images, list) or not (1 <= len(images) <= MAX_BATCH_FRAMES):
+        raise ValueError(f'Expected 1 to {MAX_BATCH_FRAMES} compressed images')
+    total_in = sum(len(item) for item in images if isinstance(item, str))
+    if total_in > 700000:
+        raise ValueError('Total batch image payload too large')
+    frames = []
+    for index, encoded in enumerate(images, 1):
+        objects, out_b64 = _render_counted_frame(
+            recognizer, encoded, max_input_b64=240000, max_output_b64=260000
+        )
+        frames.append({'frame': index, 'objects': objects, 'imageBase64': out_b64})
+    return {'engine': 'instance-counter-batch', 'frames': frames}

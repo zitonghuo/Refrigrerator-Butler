@@ -36,4 +36,20 @@ async function recognize(path, consentVersion, kind = 'photo', counting = false)
   throw Error('这张照片压缩后仍然太大，请裁剪到食材所在区域再试。');
 }
 
-module.exports = { recognize };
+async function recognizeFrames(images, consentVersion, counting = true) {
+  if (!Array.isArray(images) || !images.length || images.length > 5) {
+    throw Error('请先准备 1 到 5 张关键帧再识别。');
+  }
+  const response = await api.call('vision.recognize', {
+    kind: 'video',
+    images,
+    consentVersion,
+    counting,
+  });
+  if (response.kind !== 'video') {
+    throw Error('请先部署新版 fridgeApi 云函数，以启用视频多帧识别。');
+  }
+  return response;
+}
+
+module.exports = { recognize, recognizeFrames };
