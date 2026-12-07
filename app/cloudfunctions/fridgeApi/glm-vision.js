@@ -93,10 +93,12 @@ function createVision({store,service,env={},request=requestHttps,clock=Date.now,
    const auth=await service({action:'session'},identity);if(!auth.ok)return auth;
    const ready=env.GLM_VISION_READY==='true'&&!!env.ZHIPU_API_KEY;
    const countingReady=env.COUNTING_READY==='true'&&/^https:\/\//.test(env.COUNTING_URL||'')&&!!env.COUNTING_TOKEN;
-   if(event.action==='vision.status')return {ok:true,data:{ready,consentVersion:CONSENT,countingReady,countConsentVersion:COUNT_CONSENT}};
+   const receiptOcrToken=env.RECEIPT_OCR_TOKEN||env.OCR_TOKEN||'';
+   const receiptOcrReady=env.RECEIPT_OCR_READY==='true'&&/^https:\/\//.test(env.RECEIPT_OCR_URL||'')&&!!receiptOcrToken;
+   if(event.action==='vision.status')return {ok:true,data:{ready,consentVersion:CONSENT,countingReady,countConsentVersion:COUNT_CONSENT,receiptOcrReady}};
    const d=event.data||{};
    if(![undefined,'zhipu'].includes(d.model))throw fault('INVALID','独立自训练识别已停用，请更新小程序使用智谱识别。');
-   if(!ready)throw fault('VISION_SETUP','智谱照片识别尚未配置，暂时可以手动录入。');
+   if(!ready&&!(d.kind==='receipt-lines'&&receiptOcrReady))throw fault('VISION_SETUP','智谱照片识别尚未配置，暂时可以手动录入。');
    const countRequested=d.counting===true&&['photo','single'].includes(d.kind);
    if(d.consentVersion!==(countRequested?COUNT_CONSENT:CONSENT))throw fault('INVALID','请先同意本次照片处理。');
    const b64=d.imageBase64;
@@ -113,6 +115,19 @@ function createVision({store,service,env={},request=requestHttps,clock=Date.now,
     u.glmUsage={day,count:r.day===day?r.count+1:1,lastAt:now,consentVersion:CONSENT};await tx.put('fridge_users',uid,u);
    });
    const started=clock();
+   if(d.kind==='receipt-lines'&&receiptOcrReady){
+    try{
+     const ocrRes=await request(env.RECEIPT_OCR_URL,{method:'POST',timeoutMs:10000,maxResponseBytes:128000,headers:{'Content-Type':'application/json',Authorization:'Bearer '+receiptOcrToken},body:JSON.stringify({imageBase64:b64})});
+     if(ocrRes.ok){
+      const parsedOcr=JSON.parse(await readBody(ocrRes,128000));
+      if(Array.isArray(parsedOcr.lines)){
+       const cleanLines=parsedOcr.lines.filter(line=>typeof line==='string').slice(0,120).map(line=>line.slice(0,160));
+       return {ok:true,data:{lines:cleanLines,receiptEngine:'ocr-service'}};
+      }
+     }
+    }catch{/* Fall back to GLM receipt transcription when configured. */}
+    if(!ready)throw fault('VISION_CONNECTION','小票识别服务暂时不可用，请稍后重试或手动录入。');
+   }
    let imageForGlm=b64,mime=image[0]===255?'image/jpeg':'image/png',objectCount=0;
    let countingStatus=countRequested?(countingReady?'unavailable':'not_configured'):'not_requested';
    if(countRequested&&countingReady){

@@ -129,3 +129,25 @@ test('counter outage still returns GLM names with manual quantities',async()=>{
  const result=await f.run({...f.event,data:{...f.event.data,kind:'photo',counting:true,consentVersion:COUNT_CONSENT}},{});
  assert.equal(result.ok,true);assert.equal(result.data.countingStatus,'unavailable');assert.equal(result.data.candidates[0].quantity,null);
 });
+
+test('receipt-lines prefers configured ocr-service and falls back to GLM on outage',async()=>{
+ let calls=[];
+ const f=setup({env:{GLM_VISION_READY:'true',ZHIPU_API_KEY:'test',RECEIPT_OCR_READY:'true',RECEIPT_OCR_URL:'https://ocr.example/recognize-receipt',OCR_TOKEN:'ocr-secret-token'},request:async(url,options)=>{
+  calls.push(url);
+  assert.equal(options.headers.Authorization,'Bearer ocr-secret-token');
+  return new Response(JSON.stringify({lines:['品名 数量 单价 金额','1大白菜','00839198 X1.0 7.0 7.0','购买商品数量：1 件']}));
+ }});
+ const okRes=await f.run({...f.event,data:{...f.event.data,kind:'receipt-lines'}},{});
+ assert.equal(okRes.ok,true);assert.equal(okRes.data.receiptEngine,'ocr-service');assert.equal(calls.length,1);
+ const parsedRows=receiptRows(okRes.data.lines);
+ assert.deepEqual(parsedRows.map(r=>[r.name,r.quantity]),[['大白菜',1]]);
+
+ const fallbackCalls=[];
+ const g=setup({env:{GLM_VISION_READY:'true',ZHIPU_API_KEY:'test',RECEIPT_OCR_READY:'true',RECEIPT_OCR_URL:'https://ocr.example/recognize-receipt',OCR_TOKEN:'ocr-secret-token'},request:async(url)=>{
+  fallbackCalls.push(url);
+  if(url.includes('ocr.example'))throw Error('timeout');
+  return new Response(JSON.stringify({choices:[{message:{content:'{"lines":["品名 数量 单价 金额","1.土豆","合计 8.70"]}'}}]}));
+ }});
+ const fbRes=await g.run({...g.event,data:{...g.event.data,kind:'receipt-lines'}},{});
+ assert.equal(fbRes.ok,true);assert.equal(fallbackCalls.length,2);assert.deepEqual(receiptRows(fbRes.data.lines).map(r=>r.name),['土豆']);
+});

@@ -72,3 +72,45 @@ def test_touching_numeric_columns_are_separated_before_parsing():
     ])
     assert lines == ["黄瓜 3 2.00 6.00"]
     assert parse_receipt_lines(lines)[0]["quantity"] == 3
+
+
+def test_real_supermarket_aeon_format_with_index_sku_qty_and_promos():
+    rows = parse_receipt_lines([
+        "深圳宝安店",
+        "深圳市宝安中心区N5区宏发领域花园3、4",
+        "全国客服热线：4001628766",
+        "商品名称 数量 单价 金额",
+        "1大白菜",
+        "00839198 X1.0 7.0 7.0",
+        "2 白萝卜",
+        "00423854 X1.0 2.9 2.9",
+        "[条码优惠] -1.2",
+        "6 旺选专供-客家佬豆腐花280g",
+        "11700982 X1.0 2.9 2.9",
+        "购买商品数量：6 件",
+        "应付总计：27.2",
+        "实付总计：20.2",
+    ])
+    assert [(r["name"], r["quantity"], r["unit"]) for r in rows] == [
+        ("大白菜", 1, "颗"),
+        ("白萝卜", 1, "根"),
+        ("旺选专供-客家佬豆腐花280g", 1, "盒"),
+    ]
+
+
+def test_real_supermarket_seven_fresh_and_barcode_typo_lines():
+    rows = parse_receipt_lines([
+        "品名 单价x数量 小计",
+        "海霸王白菜猪肉水饺600g",
+        "170583 ¥9.90x1 9.90",
+        "谷饲黄牛牛嫩肉称重",
+        "379522 ¥99.80x0.364 36.32",
+        "1.土豆",
+        "2100001J08703 8.70",
+        "合计：3件 54.92",
+    ])
+    assert [(r["name"], r["quantity"], r["unit"]) for r in rows] == [
+        ("海霸王白菜猪肉水饺600g", 1, "袋"),
+        ("谷饲黄牛牛嫩肉称重", 0.364, "kg"),
+        ("土豆", None, "个"),
+    ]

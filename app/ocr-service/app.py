@@ -119,9 +119,7 @@ def recognize(raw: bytes) -> dict[str, Any]:
     return {"lines": lines[:80]}
 
 
-def recognize_receipt(raw: bytes) -> dict[str, Any]:
-    started = time.perf_counter()
-    image = _open_image(raw)
+def _detect_receipt_slices(image: Image.Image) -> tuple[list[tuple[Any, str, float]], int]:
     slices = prepare_receipt_slices(image, enhance=True)
     all_detections: list[tuple[Any, str, float]] = []
     for y_offset, slice_rgb in slices:
@@ -129,16 +127,56 @@ def recognize_receipt(raw: bytes) -> dict[str, Any]:
             shifted = np.asarray(box, dtype=np.float32).copy()
             shifted[:, 1] += float(y_offset)
             all_detections.append((shifted, text, score))
+    return all_detections, len(slices)
 
-    lines = cluster_boxes_to_lines(all_detections, min_score=0.55, max_lines=120)
-    items = parse_receipt_lines(lines)
+
+def _is_sideways(detections: list[tuple[Any, str, float]]) -> bool:
+    vertical = 0
+    total = 0
+    for box, text, score in detections:
+        if float(score) < 0.55 or len(str(text).strip()) < 2:
+            continue
+        pts = np.asarray(box, dtype=np.float32).reshape(-1, 2)
+        w = float(pts[:, 0].max() - pts[:, 0].min())
+        h = float(pts[:, 1].max() - pts[:, 1].min())
+        total += 1
+        if h > w * 1.3:
+            vertical += 1
+    return total >= 4 and (vertical / total) >= 0.55
+
+
+def recognize_receipt(raw: bytes) -> dict[str, Any]:
+    started = time.perf_counter()
+    image = _open_image(raw)
+    all_detections, slice_count = _detect_receipt_slices(image)
+    rotated = 0
+    if _is_sideways(all_detections):
+        best = None
+        for deg, transpose in ((90, Image.Transpose.ROTATE_90), (270, Image.Transpose.ROTATE_270)):
+            cand_det, cand_slices = _detect_receipt_slices(image.transpose(transpose))
+            cand_lines = cluster_boxes_to_lines(cand_det, min_score=0.55, max_lines=120)
+            cand_items = parse_receipt_lines(cand_lines)
+            mean_score = sum(float(s) for _, _, s in cand_det) / max(1, len(cand_det))
+            rank = (len(cand_items), mean_score, len(cand_lines))
+            if best is None or rank > best[0]:
+                best = (rank, deg, cand_slices, cand_lines, cand_items)
+        if best is not None:
+            _, rotated, slice_count, lines, items = best
+        else:
+            lines = cluster_boxes_to_lines(all_detections, min_score=0.55, max_lines=120)
+            items = parse_receipt_lines(lines)
+    else:
+        lines = cluster_boxes_to_lines(all_detections, min_score=0.55, max_lines=120)
+        items = parse_receipt_lines(lines)
+
     elapsed_ms = int(round((time.perf_counter() - started) * 1000))
     return {
         "lines": lines,
         "items": items,
         "meta": {
             "backend": backend_name,
-            "slices": len(slices),
+            "slices": slice_count,
+            "rotated": rotated,
             "ms": elapsed_ms,
         },
     }
