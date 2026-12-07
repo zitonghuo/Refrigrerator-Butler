@@ -92,4 +92,28 @@ function sortFoodsForReview(foods) {
     .map(entry => entry.item);
 }
 
-module.exports = { units, suggestedUnit, prepareFood, assessFood, summarizeFoods, sortFoodsForReview };
+function addDaysIso(days, nowMs = Date.now()) {
+  const bj = new Date(nowMs + 8 * 3600000);
+  bj.setUTCDate(bj.getUTCDate() + Number(days || 0));
+  return bj.toISOString().slice(0, 10);
+}
+
+function stepQuantity(current, delta, min = 1) {
+  const raw = current === '' || current == null ? '' : String(current).trim();
+  const parsed = Number(raw);
+  if (raw === '' || !Number.isFinite(parsed)) {
+    return delta > 0 ? String(Math.max(min, 1)) : String(min);
+  }
+  const next = Math.round((parsed + delta) * 1e6) / 1e6;
+  return String(Math.max(min, next));
+}
+
+function eventTone(kind) {
+  if (kind === '入库') return 'ok';
+  if (kind === '消耗') return 'fresh';
+  if (kind === '丢弃') return 'missing';
+  if (kind === '盘点') return 'week';
+  return '';
+}
+
+module.exports = { units, suggestedUnit, prepareFood, assessFood, summarizeFoods, sortFoodsForReview, addDaysIso, stepQuantity, eventTone };

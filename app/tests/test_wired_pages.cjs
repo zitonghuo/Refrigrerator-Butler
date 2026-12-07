@@ -356,3 +356,91 @@ test('add strips internal _ui metadata on save; shopping groups items; reports c
   assert.equal(r.page.data.chartDays[1].total, 5);
   assert.equal(r.page.data.daily[0].date, '2026-12-07');
 });
+
+test('tabBar icons exist as valid PNGs and stepper/date/event helpers work', () => {
+  const appJson = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../miniprogram/app.json'), 'utf8'));
+  for (const tab of appJson.tabBar.list) {
+    for (const key of ['iconPath', 'selectedIconPath']) {
+      const p = path.resolve(__dirname, '../miniprogram', tab[key]);
+      assert.ok(fs.existsSync(p), `Missing ${tab[key]}`);
+      const head = fs.readFileSync(p).subarray(0, 8);
+      assert.equal(head.toString('hex'), '89504e470d0a1a0a', `${tab[key]} must be PNG`);
+    }
+  }
+  assert.ok(fs.existsSync(path.resolve(__dirname, '../miniprogram/images/brand-fridge.png')));
+
+  const { stepQuantity, addDaysIso, eventTone } = foodUnits;
+  assert.equal(stepQuantity('', 1, 1), '1');
+  assert.equal(stepQuantity('2', 1, 1), '3');
+  assert.equal(stepQuantity('1', -1, 1), '1');
+  assert.equal(stepQuantity('1', -1, 0), '0');
+  assert.equal(addDaysIso(7, Date.parse('2026-12-07T02:00:00Z')), '2026-12-14');
+  assert.equal(eventTone('丢弃'), 'missing');
+});
+
+test('home sorts expiring-first, supports quick consume -1, detail quick chips, shopping-to-add and history filter', async () => {
+  let switched = '';
+  const homeItems = [
+    { id: '1', name: '苹果', quantity: 3, unit: '个', location: '冷藏', band: 'fresh', expiry: '2026-12-25', version: 2, createdAt: 100 },
+    { id: '2', name: '菠菜', quantity: 1, unit: '把', location: '冷藏', band: 'urgent', expiry: '2026-12-08', version: 1, createdAt: 200 },
+    { id: '3', name: '牛奶', quantity: 2, unit: '盒', location: '冷藏', band: 'expired', expiry: '2026-12-01', version: 4, createdAt: 50 },
+  ];
+  const h = loadPage('pages/home/home.js', {
+    wx: { switchTab: o => { switched = o.url; } },
+    onCall: () => ({ home: { name: '测试家' }, items: homeItems, shopping: [{ id: 's1', name: '鸡蛋', done: false }] }),
+  });
+  await h.page.refresh();
+  assert.deepEqual(h.page.data.visible.map(i => i.id), ['3', '2', '1']);
+
+  h.page.tapExpired();
+  assert.deepEqual(h.page.data.visible.map(i => i.id), ['3']);
+  h.page.clear();
+  h.page.setSort({ currentTarget: { dataset: { sort: 'recent' } } });
+  assert.deepEqual(h.page.data.visible.map(i => i.id), ['2', '1', '3']);
+
+  await h.page.quickConsume({ currentTarget: { dataset: { id: '1' } } });
+  assert.deepEqual(h.writes[0], { action: 'item.change', data: { id: '1', version: 2, kind: '消耗', quantity: 1 } });
+
+  h.page.quickConsume({ currentTarget: { dataset: { id: '2' } } });
+  await h.flush();
+  assert.deepEqual(h.writes[1], { action: 'item.change', data: { id: '2', version: 1, kind: '消耗', quantity: 1 } });
+
+  h.page.tapShopping();
+  assert.equal(switched, '/pages/shopping/shopping');
+
+  const d = loadPage('pages/detail/detail.js', {
+    onCall: action => action === 'snapshot'
+      ? { shopping: [] }
+      : { item: { id: '1', name: '鸡蛋', quantity: 6, unit: '个', location: '冷藏', expiry: '', source: 'manual', version: 3 }, events: [{ id: 'e1', kind: '入库', quantity: 6, unit: '个', actor: '甲', createdAt: 1700000000000 }] },
+  });
+  d.page.onLoad({ id: '1' });
+  await d.page.refresh();
+  assert.equal(d.page.data.halfQty, 3);
+  await d.page.quickAction({ currentTarget: { dataset: { mode: 'half' } } });
+  assert.deepEqual(d.writes[0], { action: 'item.change', data: { id: '1', version: 3, kind: '消耗', quantity: 3 } });
+  await d.page.addToShopping();
+  assert.deepEqual(d.writes[1], { action: 'shopping.add', data: { name: '鸡蛋' } });
+
+  const s = loadPage('pages/shopping/shopping.js', {
+    onCall: () => ({ shopping: [{ id: 's1', name: '黄瓜', done: true, version: 1 }, { id: 's2', name: '牛奶', done: false, version: 1 }] }),
+  });
+  await s.page.refresh();
+  s.page.moveDoneToAdd();
+  await s.flush();
+  const draft = s.storage.get('add-draft-v2');
+  assert.equal(draft.rows.length, 1);
+  assert.equal(draft.rows[0].name, '黄瓜');
+  assert.equal(draft.rows[0].unit, '根');
+  assert.equal(s.nav[0], '/pages/add/add');
+
+  const hi = loadPage('pages/history/history.js', {
+    onCall: () => ({ events: [
+      { id: '1', name: '番茄', kind: '入库', quantity: 2, unit: '个', actor: '甲', createdAt: 1700000000000 },
+      { id: '2', name: '番茄', kind: '丢弃', quantity: 1, unit: '个', actor: '甲', createdAt: 1700000001000 },
+    ] }),
+  });
+  await hi.page.refresh();
+  hi.page.setFilter({ currentTarget: { dataset: { kind: '丢弃' } } });
+  assert.equal(hi.page.data.visible.length, 1);
+  assert.equal(hi.page.data.visible[0].tone, 'missing');
+});

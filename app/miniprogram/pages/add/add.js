@@ -1,4 +1,4 @@
-const { units, suggestedUnit, summarizeFoods } = require('../../utils/food-units');
+const { units, suggestedUnit, summarizeFoods, stepQuantity, addDaysIso } = require('../../utils/food-units');
 const api = require('../../utils/api');
 
 const blank = () => ({ name: '', quantity: '1', unit: '个', unitChosen: false, location: '冷藏', expiry: '', source: 'manual' });
@@ -24,6 +24,7 @@ Page({
     rows: [blank()],
     rowSummary: { total: 1, missing: 1, uncertain: 0, ready: 0, attention: 1, noDate: 1 },
     locations: ['冷藏', '冷冻', '常温'],
+    dayPresets: [3, 7, 14, 30],
     sourceOptions: [
       { key: 'manual', label: '手动填写' },
       { key: 'label', label: '包装标注' },
@@ -105,6 +106,20 @@ Page({
   clearDate(e) {
     const index = Number(e.currentTarget.dataset.index);
     const next = this.data.rows.map((r, i) => i === index ? { ...r, expiry: '' } : r);
+    this.syncRows(next);
+  },
+  stepQty(e) {
+    const index = Number(e.currentTarget.dataset.index);
+    const delta = Number(e.currentTarget.dataset.delta);
+    if (typeof stepQuantity !== 'function') return;
+    const next = this.data.rows.map((r, i) => i === index ? { ...r, quantity: stepQuantity(r.quantity, delta, 1) } : r);
+    this.syncRows(next, { error: '' });
+  },
+  quickDate(e) {
+    const index = Number(e.currentTarget.dataset.index);
+    const days = Number(e.currentTarget.dataset.days);
+    if (typeof addDaysIso !== 'function') return;
+    const next = this.data.rows.map((r, i) => i === index ? { ...r, expiry: addDaysIso(days) } : r);
     this.syncRows(next);
   },
   estimateAll() {

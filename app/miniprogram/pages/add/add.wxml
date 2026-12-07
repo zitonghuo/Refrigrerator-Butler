@@ -42,7 +42,11 @@
           <view class="label">数量</view>
           <text wx:if="{{item._ui && item._ui.missingQty}}" class="req-tag">待填</text>
         </view>
-        <input class="compact-input {{item._ui && item._ui.missingQty ? 'input-missing' : ''}}" type="digit" value="{{item.quantity}}" data-index="{{index}}" data-field="quantity" bindinput="input" placeholder="填写数量" disabled="{{busy}}"/>
+        <view class="stepper">
+          <button class="step-btn" hover-class="tap-hover" data-index="{{index}}" data-delta="-1" bindtap="stepQty" disabled="{{busy}}">−</button>
+          <input class="{{item._ui && item._ui.missingQty ? 'input-missing' : ''}}" type="digit" value="{{item.quantity}}" data-index="{{index}}" data-field="quantity" bindinput="input" placeholder="数量" disabled="{{busy}}"/>
+          <button class="step-btn plus" hover-class="tap-hover" data-index="{{index}}" data-delta="1" bindtap="stepQty" disabled="{{busy}}">+</button>
+        </view>
       </view>
       <view class="field">
         <view class="label-row">
@@ -75,7 +79,10 @@
         <text>{{item.expiry || (item.source==='estimate' ? '入库自动填入' : '选择日期')}} ›</text>
       </view>
     </picker>
-    <button wx:if="{{item.expiry}}" class="text-button" data-index="{{index}}" bindtap="clearDate" disabled="{{busy}}">清除日期</button>
+    <view class="date-chips">
+      <button wx:for="{{dayPresets}}" wx:for-item="d" wx:key="*this" class="date-chip" data-index="{{index}}" data-days="{{d}}" bindtap="quickDate" disabled="{{busy}}">+{{d}}天</button>
+      <button wx:if="{{item.expiry}}" class="text-button" data-index="{{index}}" bindtap="clearDate" disabled="{{busy}}">清除</button>
+    </view>
 
     <view class="label">日期来源</view>
     <view class="pill-row">

@@ -24,7 +24,10 @@
   </view>
 
   <view wx:if="{{doneItems.length}}" class="panel" style="background:#f8fbfc">
-    <view class="section-title" style="color:#647b8b">已购买（{{doneItems.length}}）</view>
+    <view class="heading">
+      <view class="section-title" style="color:#647b8b">已购买（{{doneItems.length}}）</view>
+      <button class="text-button" bindtap="moveDoneToAdd" disabled="{{busy || loading}}">一键转入库 ›</button>
+    </view>
     <view class="shopping-row" wx:for="{{doneItems}}" wx:key="id">
       <view class="done food-name">{{item.name}}</view>
       <view class="row" style="gap:14rpx;flex-shrink:0">

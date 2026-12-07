@@ -1,4 +1,6 @@
 const api = require('../../utils/api');
+const { suggestedUnit } = require('../../utils/food-units');
+const getUnit = name => (typeof suggestedUnit === 'function' ? suggestedUnit(name) : '个');
 
 Page({
   data: { loading: false, busy: false, error: '', name: '', items: [], todoItems: [], doneItems: [], pending: 0 },
@@ -28,6 +30,45 @@ Page({
     return api.run(this, async () => {
       await api.write('shopping.set', { id: item.id, version: item.version, done: !item.done });
       await this.fetch();
+    });
+  },
+  moveDoneToAdd() {
+    const done = this.data.doneItems || [];
+    if (!done.length) return;
+    const auth = api.current();
+    if (!auth || !auth.user) return;
+    wx.showModal({
+      title: '已买食材转入库',
+      content: '将 ' + done.length + ' 项已购买食材带入入库表单，补充数量与日期？（原已买记录会保留，入库后可按需删除）',
+      confirmText: '去入库',
+      success: r => {
+        if (!r.confirm) return;
+        const existing = wx.getStorageSync('add-draft-v2');
+        const rows = existing && existing.uid === auth.user.id && existing.homeId === auth.user.homeId && Array.isArray(existing.rows)
+          ? existing.rows.filter(row => (row.name || '').trim() || row.mediaId)
+          : [];
+        const seen = new Set(rows.map(row => (row.name || '').trim()));
+        let added = 0;
+        for (const item of done) {
+          if (rows.length >= 20) break;
+          const cleanName = (item.name || '').trim();
+          if (!cleanName || seen.has(cleanName)) continue;
+          seen.add(cleanName);
+          rows.push({
+            name: cleanName,
+            quantity: '1',
+            unit: getUnit(cleanName),
+            unitChosen: false,
+            location: '冷藏',
+            expiry: '',
+            source: 'manual',
+          });
+          added++;
+        }
+        wx.setStorageSync('add-draft-v2', { uid: auth.user.id, homeId: auth.user.homeId, rows });
+        wx.showToast({ title: added ? '已带入 ' + added + ' 项' : '已在入库草稿中', icon: 'none' });
+        wx.navigateTo({ url: '/pages/add/add' });
+      },
     });
   },
   remove(e) {

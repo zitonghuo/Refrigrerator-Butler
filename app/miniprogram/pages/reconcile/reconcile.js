@@ -1,4 +1,4 @@
-const { units, suggestedUnit, summarizeFoods } = require('../../utils/food-units');
+const { units, suggestedUnit, summarizeFoods, stepQuantity } = require('../../utils/food-units');
 const api = require('../../utils/api');
 
 const DRAFT_KEY = 'reconcile-draft-v1';
@@ -108,6 +108,13 @@ Page({
     const index = Number(e.currentTarget.dataset.index);
     const next = this.data.rows.map((r, i) => i === index ? { ...r, unit: units[Number(e.detail.value)], unitChosen: true } : r);
     this.syncRows(next, { result: null });
+  },
+  stepQty(e) {
+    const index = Number(e.currentTarget.dataset.index);
+    const delta = Number(e.currentTarget.dataset.delta);
+    if (typeof stepQuantity !== 'function') return;
+    const next = this.data.rows.map((r, i) => i === index ? { ...r, quantity: stepQuantity(r.quantity, delta, 0) } : r);
+    this.syncRows(next, { result: null, error: '' });
   },
   addRow() {
     if (this.data.rows.length >= 50) return;

@@ -1,4 +1,4 @@
-const { units, suggestedUnit, prepareFood, summarizeFoods, sortFoodsForReview } = require('../../utils/food-units');
+const { units, suggestedUnit, prepareFood, summarizeFoods, sortFoodsForReview, stepQuantity, addDaysIso } = require('../../utils/food-units');
 const emptyFoodSummary = () => ({ total: 0, missing: 0, uncertain: 0, ready: 0, attention: 0, noDate: 0 });
 const api = require('../../utils/api');
 const config = require('../../config');
@@ -6,7 +6,7 @@ const parseLabel = require('../../utils/label-parser');
 
 const invoke = (method, options) => new Promise((resolve, reject) => wx[method]({ ...options, success: resolve, fail: reject }));
 Page({
-  data: { units, locations: ['冷藏','冷冻','常温'], cloudEnabled: config.mediaCloudEnabled === true, loading: false, busy: false, error: '', items: [], local: null, selected: '', preview: null, suggestion: null, foods: null, foodSummary: emptyFoodSummary(), attentionOnly: false, confirmed: false, itemId: '', status: '', videoFrames: [], videoSource: '', videoDecodeError: '', videoProgress: '' },
+  data: { units, locations: ['冷藏','冷冻','常温'], dayPresets: [3, 7, 14, 30], cloudEnabled: config.mediaCloudEnabled === true, loading: false, busy: false, error: '', items: [], local: null, selected: '', preview: null, suggestion: null, foods: null, foodSummary: emptyFoodSummary(), attentionOnly: false, confirmed: false, itemId: '', status: '', videoFrames: [], videoSource: '', videoDecodeError: '', videoProgress: '' },
   setFoods(list, extra = {}, sort = false) {
     if (list == null) {
       this.setData({ foods: null, foodSummary: emptyFoodSummary(), attentionOnly: false, ...extra });
@@ -27,6 +27,26 @@ Page({
   prioritizeFoods() {
     if (!this.data.foods || !this.data.foods.length) return;
     this.setFoods(this.data.foods, { status: '已将缺必填项与待确认食材置顶显示。' }, true);
+  },
+  scrollToAttention() {
+    if (!this.data.foodSummary || !this.data.foodSummary.attention) return;
+    if (typeof wx.pageScrollTo === 'function') {
+      wx.pageScrollTo({ selector: '.state-card.is-missing, .state-card.is-uncertain', duration: 240 });
+    }
+  },
+  stepFoodQty(e) {
+    const index = Number(e.currentTarget.dataset.index);
+    const delta = Number(e.currentTarget.dataset.delta);
+    if (typeof stepQuantity !== 'function') return;
+    const list = (this.data.foods || []).map((row, i) => i === index ? { ...row, quantity: stepQuantity(row.quantity, delta, 1) } : row);
+    this.setFoods(list, { confirmed: false, error: '' });
+  },
+  quickFoodDate(e) {
+    const index = Number(e.currentTarget.dataset.index);
+    const days = Number(e.currentTarget.dataset.days);
+    if (typeof addDaysIso !== 'function') return;
+    const list = (this.data.foods || []).map((row, i) => i === index ? { ...row, expiry: addDaysIso(days) } : row);
+    this.setFoods(list, { confirmed: false, error: '' });
   },
   onLoad(query) { this.setData({ itemId: query.itemId || '' }); },
   onShow() { this.refresh(); },

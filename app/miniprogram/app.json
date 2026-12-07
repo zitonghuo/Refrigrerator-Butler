@@ -32,19 +32,27 @@
     "list": [
       {
         "pagePath": "pages/home/home",
-        "text": "我的冰箱"
+        "text": "我的冰箱",
+        "iconPath": "images/tab-fridge.png",
+        "selectedIconPath": "images/tab-fridge-active.png"
       },
       {
         "pagePath": "pages/shopping/shopping",
-        "text": "采购清单"
+        "text": "采购清单",
+        "iconPath": "images/tab-shopping.png",
+        "selectedIconPath": "images/tab-shopping-active.png"
       },
       {
         "pagePath": "pages/family/family",
-        "text": "我的家庭"
+        "text": "我的家庭",
+        "iconPath": "images/tab-family.png",
+        "selectedIconPath": "images/tab-family-active.png"
       },
       {
         "pagePath": "pages/profile/profile",
-        "text": "个人中心"
+        "text": "个人中心",
+        "iconPath": "images/tab-profile.png",
+        "selectedIconPath": "images/tab-profile-active.png"
       }
     ]
   },
