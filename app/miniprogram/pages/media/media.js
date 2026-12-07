@@ -2,10 +2,10 @@ const { units, suggestedUnit, prepareFood } = require('../../utils/food-units');
 const api = require('../../utils/api');
 const config = require('../../config');
 const parseLabel = require('../../utils/label-parser');
-const vision = require('../../utils/vision');
+
 const invoke = (method, options) => new Promise((resolve, reject) => wx[method]({ ...options, success: resolve, fail: reject }));
 Page({
-  data: { recognitionModel: 'zhipu', units, locations: ['冷藏','冷冻','常温'], cloudEnabled: config.mediaCloudEnabled === true, visionEnabled: vision.enabled(), loading: false, busy: false, error: '', items: [], local: null, selected: '', preview: null, suggestion: null, foods: null, confirmed: false, itemId: '', status: '' },
+  data: { units, locations: ['冷藏','冷冻','常温'], cloudEnabled: config.mediaCloudEnabled === true, loading: false, busy: false, error: '', items: [], local: null, selected: '', preview: null, suggestion: null, foods: null, confirmed: false, itemId: '', status: '' },
   onLoad(query) { this.setData({ itemId: query.itemId || '' }); },
   onShow() { this.refresh(); },
   onHide() { this.setData({ preview: null }); },
@@ -132,12 +132,12 @@ Page({
       }
       if(!await api.ensure())return;
       const ready=await api.call('vision.status');if(!ready.ready)throw Error('智谱照片识别尚未配置，暂时可以手动录入。');
-      const consent=await invoke('showModal',{title:receipt ? '识别小票商品名' : '使用智谱识别照片',content:(receipt ? '建议仅保留商品明细，遮住会员号和支付信息。' : '') + '本次压缩照片将经微信云函数发送给智谱开放平台（GLM-4V-Flash）处理。请避开人脸、证件等个人信息。识别可能出错，数量和日期需自行填写。是否发送？',confirmText:'同意发送'});
+      const consent=await invoke('showModal',{title:receipt ? '识别小票商品名' : '使用智谱识别照片',content:(receipt ? '建议仅保留商品明细，遮住会员号和支付信息。' : '') + (receipt ? '本次压缩照片将经微信云函数发送给智谱处理。' : '本次压缩照片将经微信云函数交给智谱判断种类；如已开通计数服务，还会发送到小满冰箱计数服务器检测目标并编号。') + '请避开个人信息。识别和计数都可能出错，入库前需核对。是否发送？',confirmText:'同意发送'});
       if(!consent.confirm)return;
       this.setData({foods:null,suggestion:null,selected:'',confirmed:false,status:'正在识别，最多等待约半分钟…'});
       let foods, elapsed;
       try {
-        const recognize = () => require('../../utils/glm-vision').recognize(local.path, ready.consentVersion, receipt ? 'receipt' : single ? 'single' : 'photo');
+        const recognize = () => require('../../utils/glm-vision').recognize(local.path, receipt ? ready.consentVersion : ready.countConsentVersion, receipt ? 'receipt' : single ? 'single' : 'photo', !receipt);
         if (receipt) ({ rows: foods, elapsed } = await this.timedReceipt('云端读票', recognize));
         else foods = await recognize();
       } catch (error) {
@@ -145,27 +145,6 @@ Page({
         throw error instanceof Error ? error : Error('照片处理失败，请重新选择照片。');
       }
       this.setData({foods:foods.map(prepareFood),status:(receipt ? '云端读票用时 ' + elapsed + ' 秒。' : '') + (foods.length ? '请核对名称、数量和日期。' : '未读到明确名称，可裁剪后再试。')});
-    });
-  },
-  selectRecognitionModel(e) {
-    if (this.data.busy || this.data.loading) return;
-    const model = e.detail.value;
-    if (!['trained', 'zhipu'].includes(model)) return;
-    this.setData({ recognitionModel: model, error: '', status: '' });
-  },
-  recognizeSelected(event) {
-    if (this.data.recognitionModel === 'trained') return this.recognizeLocal(event);
-    return this.recognizeGlm(event);
-  },
-  recognizeLocal(event) {
-    const local = this.data.local;
-    if (!local || local.kind !== 'image') return;
-    return api.run(this, async () => {
-      if (!vision.enabled()) throw Error('自训练模型服务尚未连接，请联系开发者配置识别服务地址，或选择智谱模型。');
-      const consent=await invoke('showModal',{title:'使用自训练模型',content:'本次照片将发送至小满冰箱配置的自训练模型服务器处理。是否继续？',confirmText:'发送识别'});if(!consent.confirm)return;
-      this.setData({ status: '正在用自训练模型识别…', foods: null, suggestion: null, confirmed: false, selected: '' });
-      const foods = await vision.recognize(local.path, 'photo', 'trained');
-      this.setData({ foods: foods.map(prepareFood), status: foods.length ? '自训练模型识别完成，可在下方修改或移除食材。' : '自训练模型未检出食材，可选择智谱模型再试或手动填写。' });
     });
   },
  chooseUnit(e) {

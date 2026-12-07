@@ -69,3 +69,63 @@ test('receipt rows stop at English totals and drop ticket/payment lines', () => 
 
 test('GLM filters rare non-Chinese foods from free-text candidates',()=>{const out=parse(JSON.stringify({candidates:[{name:'鹰嘴豆'},{name:'塔可'},{name:'Taco'},{name:'苹果'}]}));assert.deepEqual(out.map(x=>x.name),['苹果']);});
 test('GLM tolerates a missing closing bracket in otherwise valid JSON',()=>{const out=parse('```json\n{"candidates":[{"name":"番茄"}}\n```');assert.deepEqual(out.map(x=>x.name),['番茄']);});
+
+test('temporary provider congestion retries once without consuming another local quota',async()=>{
+ let calls=0,waits=[];
+ const f=setup({sleep:async ms=>waits.push(ms),request:async()=>++calls===1
+  ?new Response(JSON.stringify({error:{code:'1305'}}),{status:429})
+  :new Response(JSON.stringify({choices:[{message:{content:'{"candidates":[{"name":"番茄"}]}'}}]}))});
+ assert.equal((await f.run(f.event,{})).ok,true);assert.equal(calls,2);assert.deepEqual(waits,[1500]);assert.equal(f.user().glmUsage.count,1);
+});
+test('quota and credential errors are explained without retry or leaking provider text',async()=>{
+ for(const code of ['1113','1308','1310','1311','1315']){
+  let calls=0;const f=setup({request:async()=>{calls++;return new Response(JSON.stringify({error:{code,message:'secret credential'}}),{status:429});}});
+  const result=await f.run(f.event,{});assert.equal(calls,1);assert.equal(result.ok,false);assert.match(result.error.message,new RegExp(code));assert.equal(JSON.stringify(result).includes('secret'),false);
+ }
+});
+test('persistent throttling is bounded to two attempts and preserves the exact code',async()=>{
+ let calls=0;const f=setup({sleep:async()=>{},request:async()=>{calls++;return new Response(JSON.stringify({error:{code:1302}}),{status:429});}});
+ const r=await f.run(f.event,{});assert.equal(calls,2);assert.match(r.error.message,/1302/);
+});
+test('slow failed response does not start another long request',async()=>{
+ let now=100000,calls=0;const f=setup({clock:()=>now,sleep:async()=>{throw Error('unexpected retry');},request:async()=>{calls++;now+=6000;return new Response('{"error":{"code":"1305"}}',{status:429});}});
+ assert.equal((await f.run(f.event,{})).ok,false);assert.equal(calls,1);
+});
+
+test('1305 falls back to the previous free vision model, never a paid model',async()=>{
+ const models=[];const f=setup({sleep:async()=>{},request:async(url,options)=>{
+  models.push(JSON.parse(options.body).model);
+  return models.length===1?new Response('{"error":{"code":"1305"}}',{status:429}):new Response('{"choices":[{"message":{"content":"{\\"candidates\\":[]}"}}]}');
+ }});assert.equal((await f.run(f.event,{})).ok,true);assert.deepEqual(models,['glm-4.6v-flash','glm-4v-flash']);
+});
+
+test('count fusion rejects invented and conflicting IDs, and never estimates grams',()=>{
+ const {applyCounts}=require('../cloudfunctions/fridgeApi/count-fusion');
+ const rows=parse('{"candidates":[{"name":"苹果"},{"name":"梨"},{"name":"牛肉"}]}');
+ const result=applyCounts(rows,{candidates:[{name:'苹果',ids:[1,1,2,99]},{name:'梨',ids:[2,3]},{name:'牛肉',ids:[4],quantity:500}]},4);
+ assert.deepEqual(result.map(r=>r.quantity),[1,1,null]);assert.equal(result[2].detectedCount,1);
+});
+
+test('counting is server-side, names come from GLM and the token is not exposed',async()=>{
+ const {COUNT_CONSENT}=require('../cloudfunctions/fridgeApi/glm-vision');
+ let calls=[];const f=setup({env:{GLM_VISION_READY:'true',ZHIPU_API_KEY:'test',COUNTING_READY:'true',COUNTING_URL:'https://counter.example/count',COUNTING_TOKEN:'counter-secret'},request:async(url,options)=>{
+  calls.push(url);
+  if(url.includes('counter.example')){
+   assert.equal(options.headers.Authorization,'Bearer counter-secret');assert.equal(options.timeoutMs,6000);
+   return new Response(JSON.stringify({engine:'instance-counter',objects:[{id:1},{id:2}],imageBase64:f.event.data.imageBase64}));
+  }
+  return new Response(JSON.stringify({choices:[{message:{content:'{"candidates":[{"name":"苹果","ids":[1,2]}]}'}}]}));
+ }});
+ const result=await f.run({...f.event,data:{...f.event.data,kind:'photo',counting:true,consentVersion:COUNT_CONSENT}},{});
+ assert.equal(result.ok,true);assert.equal(result.data.candidates[0].quantity,2);assert.equal(calls.length,2);assert.equal(JSON.stringify(result).includes('counter-secret'),false);
+});
+
+test('counter outage still returns GLM names with manual quantities',async()=>{
+ const {COUNT_CONSENT}=require('../cloudfunctions/fridgeApi/glm-vision');
+ const f=setup({env:{GLM_VISION_READY:'true',ZHIPU_API_KEY:'test',COUNTING_READY:'true',COUNTING_URL:'https://counter.example/count',COUNTING_TOKEN:'secret'},request:async(url)=>{
+  if(url.includes('counter.example'))throw Error('timeout');
+  return new Response(JSON.stringify({choices:[{message:{content:'{"candidates":[{"name":"苹果","quantity":9}]}'}}]}));
+ }});
+ const result=await f.run({...f.event,data:{...f.event.data,kind:'photo',counting:true,consentVersion:COUNT_CONSENT}},{});
+ assert.equal(result.ok,true);assert.equal(result.data.countingStatus,'unavailable');assert.equal(result.data.candidates[0].quantity,null);
+});

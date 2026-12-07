@@ -5,12 +5,9 @@ module.exports = {
   cloudEnv: 'cloud1-d1guygnthc98774ff',
   functionName: 'fridgeApi',
   mediaCloudEnabled: false,
-  // 开发调试：小程序直连本机 YOLO 服务（仅开发者工具/局域网真机）。
-  // 真机测试改成电脑局域网 IP，例如 http://192.168.1.10:8770/recognize；发布前清空。
-  // 若本机服务设置了 FRIDGE_VISION_TOKEN，把同一个值填到 visionToken（不要提交真实令牌）。
+  // 照片统一走 fridgeApi；公网计数地址和令牌只配置在云函数环境变量中。
   visionUrl: '',
-  // Only the developer-tools simulator can use the computer's loopback address.
-  devtoolsVisionUrl: 'http://127.0.0.1:8770/recognize',
+  devtoolsVisionUrl: '',
   singleVisionLocal: false,
   visionToken: '',
   policyVersion: '2026-10-27-reminders',

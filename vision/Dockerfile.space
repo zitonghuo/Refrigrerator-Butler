@@ -1,0 +1,14 @@
+FROM python:3.12-slim
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 FRIDGE_VISION_RUNTIME_DIR=/tmp/fridge OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 COUNT_ONLY=true
+RUN apt-get update && apt-get install -y --no-install-recommends libgl1 libglib2.0-0 && rm -rf /var/lib/apt/lists/*
+WORKDIR /opt/fridge-vision
+RUN pip install torch==2.9.0 torchvision==0.24.0 --index-url https://download.pytorch.org/whl/cpu
+COPY pyproject.toml ./
+COPY src ./src
+COPY configs ./configs
+RUN pip install .
+RUN mkdir weights && python -c "import urllib.request,hashlib,pathlib; p=pathlib.Path('weights/fruits_vegetables_yolov8m_seg_expanded_v4.pt'); urllib.request.urlretrieve('https://github.com/zitonghuo/Refrigrerator-Butler/releases/download/models-v1/'+p.name,p); assert hashlib.sha256(p.read_bytes()).hexdigest()=='f0b7163636fd25de502d9b12745cb09f32dc2249f91a32ef035a2d74b8214e5b'"
+RUN useradd -m -u 1000 app
+USER app
+EXPOSE 7860
+CMD ["sh", "-c", "test -n \"$FRIDGE_VISION_TOKEN\" || { echo 'Set FRIDGE_VISION_TOKEN in Space secrets'; exit 1; }; exec python -m food_recognition.server --backend trained --produce-weights weights/fruits_vegetables_yolov8m_seg_expanded_v4.pt --device cpu --host 0.0.0.0 --port 7860"]
