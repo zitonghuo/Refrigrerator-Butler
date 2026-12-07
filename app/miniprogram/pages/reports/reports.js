@@ -1,6 +1,95 @@
-const api=require('../../utils/api');
-const labels={in:'入库',consume:'消耗',discard:'丢弃',adjust:'盘点调整',nearExpiryConsumed:'临期食材消耗'};
-const units=b=>b?Object.entries(b.units||{}).map(([u,n])=>n+' '+u).join('、')||'0':'暂无完整记录';
-Page({data:{loading:false,busy:false,error:'',days:7,report:null,totals:[],daily:[]},onShow(){this.refresh()},onPullDownRefresh(){this.refresh()},
-period(e){if(this.data.loading)return;this.setData({days:Number(e.currentTarget.dataset.days)});this.refresh()},
-refresh(){return api.load(this,async()=>{const r=await api.call('report.summary',{days:this.data.days});this.setData({report:r,totals:Object.keys(labels).map(k=>({name:labels[k],count:r.totals[k]?r.totals[k].count:null,text:units(r.totals[k])})),daily:r.byDay.map(d=>({date:d.date,text:['in','consume','discard','adjust'].filter(k=>d[k]&&d[k].count).map(k=>labels[k]+' '+units(d[k])).join('；')||'暂无记录'}))})})}});
+const api = require('../../utils/api');
+
+const META = [
+  { key: 'in', name: '入库', color: 'bar-in' },
+  { key: 'consume', name: '消耗', color: 'bar-consume' },
+  { key: 'nearExpiryConsumed', name: '临期消耗', color: 'bar-near' },
+  { key: 'discard', name: '丢弃', color: 'bar-discard' },
+  { key: 'adjust', name: '盘点调整', color: 'bar-adjust' },
+];
+const LABEL_MAP = Object.fromEntries(META.map(m => [m.key, m.name]));
+const formatUnits = b => b ? Object.entries(b.units || {}).map(([u, n]) => n + ' ' + u).join('、') || '0' : '暂无完整记录';
+
+Page({
+  data: {
+    loading: false,
+    busy: false,
+    error: '',
+    days: 7,
+    report: null,
+    totals: [],
+    ratio: null,
+    chartDays: [],
+    daily: [],
+  },
+  onShow() { this.refresh(); },
+  onPullDownRefresh() { this.refresh(); },
+  period(e) {
+    if (this.data.loading) return;
+    this.setData({ days: Number(e.currentTarget.dataset.days) });
+    this.refresh();
+  },
+  refresh() {
+    return api.load(this, async () => {
+      const r = await api.call('report.summary', { days: this.data.days });
+      const rawCounts = META.map(m => (r.totals && r.totals[m.key] ? r.totals[m.key].count : 0));
+      const maxCount = Math.max(1, ...rawCounts);
+      const totals = META.map(m => {
+        const bucket = r.totals ? r.totals[m.key] : null;
+        const count = bucket ? bucket.count : null;
+        return {
+          key: m.key,
+          name: m.name,
+          color: m.color,
+          count,
+          pct: count ? Math.max(6, Math.round((count / maxCount) * 100)) : 0,
+          text: formatUnits(bucket),
+        };
+      });
+
+      const consumeCnt = (r.totals && r.totals.consume && r.totals.consume.count) || 0;
+      const discardCnt = (r.totals && r.totals.discard && r.totals.discard.count) || 0;
+      const nearCnt = (r.totals && r.totals.nearExpiryConsumed && r.totals.nearExpiryConsumed.count) || 0;
+      const outcomeTotal = consumeCnt + discardCnt;
+      const consumePct = outcomeTotal > 0 ? Math.round((consumeCnt / outcomeTotal) * 100) : 0;
+      const ratio = outcomeTotal > 0 ? {
+        consumeCnt,
+        discardCnt,
+        nearCnt,
+        outcomeTotal,
+        consumePct,
+        discardPct: 100 - consumePct,
+      } : null;
+
+      const byDay = Array.isArray(r.byDay) ? r.byDay : [];
+      const dayTotals = byDay.map(d => ['in', 'consume', 'discard', 'adjust'].reduce((sum, k) => sum + ((d[k] && d[k].count) || 0), 0));
+      const maxDay = Math.max(1, ...dayTotals);
+      const chartDays = byDay.slice(-10).map(d => {
+        const inC = (d.in && d.in.count) || 0;
+        const conC = (d.consume && d.consume.count) || 0;
+        const disC = (d.discard && d.discard.count) || 0;
+        const adjC = (d.adjust && d.adjust.count) || 0;
+        const total = inC + conC + disC + adjC;
+        return {
+          date: d.date,
+          shortDate: String(d.date || '').slice(5),
+          total,
+          inPct: Math.round((inC / maxDay) * 100),
+          conPct: Math.round((conC / maxDay) * 100),
+          disPct: Math.round((disC / maxDay) * 100),
+          adjPct: Math.round((adjC / maxDay) * 100),
+        };
+      });
+
+      const daily = [...byDay].reverse().map(d => ({
+        date: d.date,
+        text: ['in', 'consume', 'discard', 'adjust']
+          .filter(k => d[k] && d[k].count)
+          .map(k => LABEL_MAP[k] + ' ' + formatUnits(d[k]))
+          .join('；') || '暂无记录',
+      }));
+
+      this.setData({ report: r, totals, ratio, chartDays, daily });
+    });
+  },
+});

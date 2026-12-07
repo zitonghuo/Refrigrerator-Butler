@@ -1,1 +1,90 @@
-<view class="wrap"><button class="secondary" bindtap="media" disabled="{{busy || loading}}">拍照 / 录像预览</button><view class="title">把新鲜记下来</view><view class="sub">每批食材单独记录，日期不确定时可以留空。</view><view wx:if="{{error}}" class="error">{{error}}</view><view wx:if="{{loading}}" class="detail">正在同步…</view><view class="panel" wx:for="{{rows}}" wx:key="index"><view class="heading"><view class="section-title">食材 {{index+1}}</view><button class="text-button" data-index="{{index}}" bindtap="remove" disabled="{{busy}}">移除</button></view><view class="label">名称</view><input value="{{item.name}}" data-index="{{index}}" data-field="name" bindinput="input" placeholder="例如：番茄" maxlength="80" disabled="{{busy}}"/><view class="row"><view class="field"><view class="label">数量</view><input type="digit" value="{{item.quantity}}" data-index="{{index}}" data-field="quantity" bindinput="input" disabled="{{busy}}"/></view><view class="field"><view class="label">单位</view><picker range="{{units}}" data-index="{{index}}" bindchange="chooseUnit" disabled="{{busy}}"><view class="picker">{{item.unit || '选单位'}} ▾</view></picker><input placeholder="或输入自定义单位" value="{{item.unit}}" data-index="{{index}}" data-field="unit" bindinput="input" maxlength="12" disabled="{{busy}}"/></view></view><picker range="{{locations}}" bindchange="location" data-index="{{index}}" disabled="{{busy}}"><view class="picker">存放位置<text>{{item.location}} ›</text></view></picker><picker mode="date" value="{{item.expiry}}" bindchange="input" data-index="{{index}}" data-field="expiry" disabled="{{busy}}"><view class="picker">到期日期<text>{{item.expiry || '暂不填写'}} ›</text></view></picker><button wx:if="{{item.expiry}}" class="text-button" data-index="{{index}}" bindtap="clearDate" disabled="{{busy}}">清除日期</button><picker range="{{sources}}" value="{{item.source==='label'?1:item.source==='estimate'?2:0}}" bindchange="source" data-index="{{index}}" disabled="{{busy}}"><view class="picker">日期来源<text>{{sourceLabels[item.source]}} ›</text></view></picker><view wx:if="{{item.source==='estimate' && !item.expiry}}" class="detail">到期日留空时，入库将按品类与存放位置自动填入参考到期日。</view></view><button class="secondary" bindtap="addRow" disabled="{{busy || rows.length>=20}}">＋ 再加一项</button><button bindtap="save" loading="{{busy}}" disabled="{{busy || loading}}">确认入库 · {{rows.length}} 项</button></view>
+<view class="wrap">
+  <view class="eyebrow">手动批量录入</view>
+  <view class="heading">
+    <view class="title">把新鲜记下来</view>
+    <button class="small secondary" bindtap="media" disabled="{{busy || loading}}">去拍照 / 扫拍</button>
+  </view>
+  <view class="sub">每批食材单独记录；标红项为必填，日期不确定可留空或开启参考估算。</view>
+
+  <view wx:if="{{error}}" class="error">{{error}}</view>
+  <view wx:if="{{loading}}" class="detail">正在同步…</view>
+
+  <view class="review-banner {{rowSummary.missing ? 'has-missing' : ''}}">
+    <view class="heading">
+      <view class="name">{{rowSummary.missing ? '还有 ' + rowSummary.missing + ' 项待补全必填信息' : '全部 ' + rowSummary.total + ' 项已就绪，可直接入库'}}</view>
+      <button wx:if="{{rowSummary.noDate}}" class="text-button" bindtap="estimateAll" disabled="{{busy}}">空日期自动估算</button>
+    </view>
+    <view class="pill-summary">
+      <text wx:if="{{rowSummary.missing}}" class="stat-pill missing">待补全 {{rowSummary.missing}}</text>
+      <text class="stat-pill ok">已就绪 {{rowSummary.ready}}</text>
+      <text wx:if="{{rowSummary.noDate}}" class="stat-pill">未填日期 {{rowSummary.noDate}}</text>
+    </view>
+  </view>
+
+  <view class="state-card is-{{item._ui ? item._ui.reviewState : 'missing'}}" wx:for="{{rows}}" wx:key="index">
+    <view class="heading">
+      <view class="row" style="gap:12rpx">
+        <view class="section-title">食材 {{index+1}}</view>
+        <text wx:if="{{item._ui}}" class="badge {{item._ui.isMissing?'missing':'ok'}}">{{item._ui.isMissing?'待补全':'已就绪'}}</text>
+      </view>
+      <button class="text-button danger" data-index="{{index}}" bindtap="remove" disabled="{{busy}}">移除</button>
+    </view>
+
+    <view class="label-row">
+      <view class="label">名称</view>
+      <text wx:if="{{item._ui && item._ui.missingName}}" class="req-tag">必填</text>
+    </view>
+    <input class="{{item._ui && item._ui.missingName ? 'input-missing' : ''}}" value="{{item.name}}" data-index="{{index}}" data-field="name" bindinput="input" placeholder="例如：番茄、鸡蛋、鲜牛奶" maxlength="80" disabled="{{busy}}"/>
+
+    <view class="field-grid">
+      <view class="field">
+        <view class="label-row">
+          <view class="label">数量</view>
+          <text wx:if="{{item._ui && item._ui.missingQty}}" class="req-tag">待填</text>
+        </view>
+        <input class="compact-input {{item._ui && item._ui.missingQty ? 'input-missing' : ''}}" type="digit" value="{{item.quantity}}" data-index="{{index}}" data-field="quantity" bindinput="input" placeholder="填写数量" disabled="{{busy}}"/>
+      </view>
+      <view class="field">
+        <view class="label-row">
+          <view class="label">单位</view>
+          <text wx:if="{{item._ui && item._ui.missingUnit}}" class="req-tag">必填</text>
+        </view>
+        <view class="unit-combo">
+          <input class="{{item._ui && item._ui.missingUnit ? 'input-missing' : ''}}" placeholder="单位" value="{{item.unit}}" data-index="{{index}}" data-field="unit" bindinput="input" maxlength="12" disabled="{{busy}}"/>
+          <picker range="{{units}}" data-index="{{index}}" bindchange="chooseUnit" disabled="{{busy}}">
+            <view class="unit-trigger">选 ▾</view>
+          </picker>
+        </view>
+      </view>
+    </view>
+
+    <view class="label">存放位置</view>
+    <view class="pill-row">
+      <button wx:for="{{locations}}" wx:for-item="loc" wx:key="*this" class="pill-btn {{item.location===loc?'active':''}}" data-index="{{index}}" data-location="{{loc}}" bindtap="pickLocation" disabled="{{busy}}">{{loc}}</button>
+    </view>
+
+    <view class="label-row">
+      <view class="label">到期日期</view>
+      <text wx:if="{{item.expiry}}" class="ok-tag">已填</text>
+      <text wx:elif="{{item.source==='estimate'}}" class="ok-tag">自动估算</text>
+      <text wx:else class="hint-tag">选填</text>
+    </view>
+    <picker mode="date" value="{{item.expiry}}" bindchange="input" data-index="{{index}}" data-field="expiry" disabled="{{busy}}">
+      <view class="picker {{!item.expiry && item.source!=='estimate' ? 'picker-warn' : ''}}">
+        {{item.expiry ? '指定到期日' : (item.source==='estimate' ? '按品类自动估算' : '暂不填写')}}
+        <text>{{item.expiry || (item.source==='estimate' ? '入库自动填入' : '选择日期')}} ›</text>
+      </view>
+    </picker>
+    <button wx:if="{{item.expiry}}" class="text-button" data-index="{{index}}" bindtap="clearDate" disabled="{{busy}}">清除日期</button>
+
+    <view class="label">日期来源</view>
+    <view class="pill-row">
+      <button wx:for="{{sourceOptions}}" wx:for-item="opt" wx:key="key" class="pill-btn {{item.source===opt.key?(opt.key==='estimate'?'warn-active':'active'):''}}" data-index="{{index}}" data-source="{{opt.key}}" bindtap="pickSource" disabled="{{busy}}">{{opt.label}}</button>
+    </view>
+    <view wx:if="{{item.source==='estimate' && !item.expiry}}" class="detail">到期日留空时，入库将按 27 类参考保质期表自动填入参考到期日。</view>
+  </view>
+
+  <button class="secondary btn-tight" bindtap="addRow" disabled="{{busy || rows.length>=20}}">＋ 再加一项（{{rows.length}}/20）</button>
+  <view wx:if="{{rowSummary.missing}}" class="submit-hint">请先补全上方 {{rowSummary.missing}} 项标红的必填信息</view>
+  <button class="btn-tight" bindtap="save" loading="{{busy}}" disabled="{{busy || loading || rowSummary.missing > 0}}">确认入库 · {{rows.length}} 项</button>
+</view>

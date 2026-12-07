@@ -1,1 +1,41 @@
-<view class="wrap"><view class="title">买得刚刚好</view><view class="sub">{{pending}} 项待采购，家人共用一张清单。</view><view wx:if="{{error}}" class="error">{{error}}</view><view wx:if="{{loading}}" class="detail">正在同步…</view><button wx:if="{{error}}" class="secondary" bindtap="refresh">刷新清单</button><view class="panel"><input placeholder="下次要买什么？" value="{{name}}" bindinput="input" maxlength="80" disabled="{{busy}}"/><button bindtap="add" disabled="{{busy || loading}}" loading="{{busy}}">加入清单</button></view><view class="panel" wx:for="{{items}}" wx:key="id"><view class="heading"><view class="name {{item.done?'done':''}}">{{item.name}}</view><button class="small secondary" bindtap="toggle" data-id="{{item.id}}" disabled="{{busy || loading}}">{{item.done?'撤销已买':'标记已买'}}</button></view><button class="text-button" bindtap="remove" data-id="{{item.id}}" disabled="{{busy || loading}}">删除</button></view><view wx:if="{{!loading && !items.length}}" class="panel empty">暂时没有要买的食材</view></view>
+<view class="wrap">
+  <view class="eyebrow">家庭共享清单</view>
+  <view class="title">买得刚刚好</view>
+  <view class="sub">{{pending}} 项待购买{{doneItems.length ? ' · ' + doneItems.length + ' 项已买' : ''}}，家人实时共用。</view>
+  <view wx:if="{{error}}" class="error">{{error}}</view>
+  <view wx:if="{{loading}}" class="detail">正在同步…</view>
+  <button wx:if="{{error}}" class="secondary" bindtap="refresh">重新同步</button>
+
+  <view class="panel">
+    <view class="label">快速添加</view>
+    <input placeholder="下次要买什么？例如：鸡蛋、鲜牛奶" value="{{name}}" bindinput="input" maxlength="80" disabled="{{busy}}"/>
+    <button class="btn-tight" bindtap="add" disabled="{{busy || loading || !name}}" loading="{{busy}}">加入采购清单</button>
+  </view>
+
+  <view wx:if="{{todoItems.length}}" class="panel">
+    <view class="section-title">待购买（{{todoItems.length}}）</view>
+    <view class="shopping-row" wx:for="{{todoItems}}" wx:key="id">
+      <view class="name food-name">{{item.name}}</view>
+      <view class="row" style="gap:14rpx;flex-shrink:0">
+        <button class="chip active" bindtap="toggle" data-id="{{item.id}}" disabled="{{busy || loading}}">已买</button>
+        <button class="text-button danger" bindtap="remove" data-id="{{item.id}}" disabled="{{busy || loading}}">删除</button>
+      </view>
+    </view>
+  </view>
+
+  <view wx:if="{{doneItems.length}}" class="panel" style="background:#f8fbfc">
+    <view class="section-title" style="color:#647b8b">已购买（{{doneItems.length}}）</view>
+    <view class="shopping-row" wx:for="{{doneItems}}" wx:key="id">
+      <view class="done food-name">{{item.name}}</view>
+      <view class="row" style="gap:14rpx;flex-shrink:0">
+        <button class="chip" bindtap="toggle" data-id="{{item.id}}" disabled="{{busy || loading}}">撤销</button>
+        <button class="text-button danger" bindtap="remove" data-id="{{item.id}}" disabled="{{busy || loading}}">删除</button>
+      </view>
+    </view>
+  </view>
+
+  <view wx:if="{{!loading && !items.length}}" class="panel empty">
+    <view class="name">暂时没有要买的食材</view>
+    <view class="detail">也可以在“做什么菜”页面将缺少的食材一键加入这里。</view>
+  </view>
+</view>

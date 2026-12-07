@@ -1,11 +1,33 @@
-const { units, suggestedUnit, prepareFood } = require('../../utils/food-units');
+const { units, suggestedUnit, prepareFood, summarizeFoods, sortFoodsForReview } = require('../../utils/food-units');
+const emptyFoodSummary = () => ({ total: 0, missing: 0, uncertain: 0, ready: 0, attention: 0, noDate: 0 });
 const api = require('../../utils/api');
 const config = require('../../config');
 const parseLabel = require('../../utils/label-parser');
 
 const invoke = (method, options) => new Promise((resolve, reject) => wx[method]({ ...options, success: resolve, fail: reject }));
 Page({
-  data: { units, locations: ['冷藏','冷冻','常温'], cloudEnabled: config.mediaCloudEnabled === true, loading: false, busy: false, error: '', items: [], local: null, selected: '', preview: null, suggestion: null, foods: null, confirmed: false, itemId: '', status: '', videoFrames: [], videoSource: '', videoDecodeError: '', videoProgress: '' },
+  data: { units, locations: ['冷藏','冷冻','常温'], cloudEnabled: config.mediaCloudEnabled === true, loading: false, busy: false, error: '', items: [], local: null, selected: '', preview: null, suggestion: null, foods: null, foodSummary: emptyFoodSummary(), attentionOnly: false, confirmed: false, itemId: '', status: '', videoFrames: [], videoSource: '', videoDecodeError: '', videoProgress: '' },
+  setFoods(list, extra = {}, sort = false) {
+    if (list == null) {
+      this.setData({ foods: null, foodSummary: emptyFoodSummary(), attentionOnly: false, ...extra });
+      return;
+    }
+    const ordered = sort && typeof sortFoodsForReview === 'function' ? sortFoodsForReview(list) : list;
+    const packed = typeof summarizeFoods === 'function'
+      ? summarizeFoods(ordered)
+      : { foods: ordered, summary: { total: ordered.length, missing: 0, uncertain: 0, ready: ordered.length, attention: 0, noDate: 0 } };
+    const nextAttentionOnly = packed.summary.attention > 0
+      ? (extra.attentionOnly !== undefined ? extra.attentionOnly : this.data.attentionOnly)
+      : false;
+    this.setData({ ...extra, foods: packed.foods, foodSummary: packed.summary, attentionOnly: nextAttentionOnly });
+  },
+  toggleAttentionOnly() {
+    this.setData({ attentionOnly: !this.data.attentionOnly });
+  },
+  prioritizeFoods() {
+    if (!this.data.foods || !this.data.foods.length) return;
+    this.setFoods(this.data.foods, { status: '已将缺必填项与待确认食材置顶显示。' }, true);
+  },
   onLoad(query) { this.setData({ itemId: query.itemId || '' }); },
   onShow() { this.refresh(); },
   onHide() { this.setData({ preview: null }); },
@@ -30,7 +52,7 @@ Page({
         this.uploadTask = null;
         this.setData({
           local: { path: f.tempFilePath, size: f.size, kind, duration: f.duration || 0, thumbPath: f.thumbTempFilePath || '' },
-          preview: null, suggestion: null, foods: null, confirmed: false, selected: '',
+          preview: null, suggestion: null, foods: null, foodSummary: emptyFoodSummary(), attentionOnly: false, confirmed: false, selected: '',
           videoFrames: [], videoSource: '', videoDecodeError: '', videoProgress: '',
           status: kind === 'video'
             ? '已选好视频，点击“提取关键帧”在本机抽帧预览，确认无隐私画面后再发送识别。'
@@ -49,7 +71,7 @@ Page({
   clearLocal() {
     if (this.data.busy) return;
     this.uploadTask = null;
-    this.setData({ local: null, foods: null, suggestion: null, confirmed: false, selected: '', error: '', status: '', videoFrames: [], videoSource: '', videoDecodeError: '', videoProgress: '' });
+    this.setData({ local: null, foods: null, foodSummary: emptyFoodSummary(), attentionOnly: false, suggestion: null, confirmed: false, selected: '', error: '', status: '', videoFrames: [], videoSource: '', videoDecodeError: '', videoProgress: '' });
   },
   extractFrames() {
     const local = this.data.local;
@@ -167,11 +189,11 @@ Page({
       }
       const foods = (response.candidates || []).map(prepareFood);
       const thumbPrefix = this.data.videoSource === 'thumb' ? '仅识别了封面 1 帧；' : '已综合 ' + response.frames + ' 帧去重识别；';
-      const countTail = response.countingStatus === 'available' ? '数量按单帧最多可见目标估算，请核对遮挡与分层后入库。' : '计数暂不可用，请手动补充数量。';
-      this.setData({
-        foods,
+      const countTail = response.countingStatus === 'available' ? '数量按单帧最多可见目标估算，待确认与缺项已自动置顶。' : '计数暂不可用，请手动补充标红数量。';
+      this.setFoods(foods, {
+        attentionOnly: false,
         status: foods.length ? thumbPrefix + '共找到 ' + foods.length + ' 项食材。' + countTail : thumbPrefix + '未识别到明确食材，可重新提取关键帧或改选多张照片。',
-      });
+      }, true);
     });
   },
   previewLocal() {
@@ -221,7 +243,7 @@ Page({
       const id = e.currentTarget.dataset.id;
       this.setData({ selected: id, status: '正在识别画面里的食材…', suggestion: null, foods: null, confirmed: false });
       const result = await api.call('media.recognize', { id });
-      this.setData({ foods: result.candidates.map(prepareFood), status: result.candidates.length ? '识别完成，可在下方修改或移除食材。' : '没有识别到食材，可以手动填写或换一张照片。' });
+      this.setFoods(result.candidates.map(prepareFood), { attentionOnly: false, status: result.candidates.length ? '识别完成，待确认与缺项已置顶高亮，请在下方核对。' : '没有识别到食材，可以手动填写或换一张照片。' }, true);
     });
   },
   onUnload() {
@@ -255,7 +277,7 @@ Page({
         } catch { /* Offer cloud recognition below. */ }
         if (this.receiptPageClosed) return;
         if (rows.length) {
-          this.setData({ foods:rows, status:'本机读票用时 ' + elapsed + ' 秒，读到 ' + rows.length + ' 项。请核对票面文字。' });
+          this.setFoods(rows, { attentionOnly: false, status:'本机读票用时 ' + elapsed + ' 秒，读到 ' + rows.length + ' 项。待确认与缺数量项已置顶高亮。' }, true);
           return;
         }
         this.setData({ status:'本机未读到商品行，可继续尝试云端转录。' });
@@ -274,39 +296,48 @@ Page({
         this.setData({ status: '' });
         throw error instanceof Error ? error : Error('照片处理失败，请重新选择照片。');
       }
-      this.setData({foods:foods.map(prepareFood),status:(receipt ? '云端读票用时 ' + elapsed + ' 秒。' : '') + (foods.length ? '请核对名称、数量和日期。' : '未读到明确名称，可裁剪后再试。')});
+      this.setFoods(foods.map(prepareFood), { attentionOnly: false, status:(receipt ? '云端读票用时 ' + elapsed + ' 秒。' : '') + (foods.length ? '待确认与缺项已自动置顶高亮，请核对后入库。' : '未读到明确名称，可裁剪后再试。') }, true);
     });
   },
- chooseUnit(e) {
-   const index = e.currentTarget.dataset.index;
-   const path = 'foods[' + index + ']';
-   this.setData({ [path + '.unit']: units[Number(e.detail.value)], [path + '.unitChosen']: true, confirmed: false });
-
- },
+  chooseUnit(e) {
+    const index = Number(e.currentTarget.dataset.index);
+    const list = (this.data.foods || []).map((row, i) => i === index ? { ...row, unit: units[Number(e.detail.value)], unitChosen: true } : row);
+    this.setFoods(list, { confirmed: false, error: '' });
+  },
+  pickFoodLocation(e) {
+    const index = Number(e.currentTarget.dataset.index);
+    const location = e.currentTarget.dataset.location;
+    const list = (this.data.foods || []).map((row, i) => i === index ? { ...row, location } : row);
+    this.setFoods(list, { confirmed: false, error: '' });
+  },
   changeFood(e) {
-    const { index, field } = e.currentTarget.dataset;
+    const index = Number(e.currentTarget.dataset.index);
+    const field = e.currentTarget.dataset.field;
     const value = field === 'location' ? this.data.locations[Number(e.detail.value)] : e.detail.value;
-    const path = 'foods[' + index + ']';
-    const change = { [path + '.' + field]: value, confirmed: false, error: '' };
-    if (field === 'unit') change[path + '.unitChosen'] = true;
-    if (field === 'name' && !this.data.foods[index].unitChosen) change[path + '.unit'] = suggestedUnit(value);
-    this.setData(change);
+    const list = (this.data.foods || []).map((row, i) => {
+      if (i !== index) return row;
+      const next = { ...row, [field]: value };
+      if (field === 'unit') next.unitChosen = true;
+      if (field === 'name' && !row.unitChosen) next.unit = suggestedUnit(value);
+      return next;
+    });
+    this.setFoods(list, { confirmed: false, error: '' });
   },
   clearFoodDate(e) {
-    this.setData({ ['foods[' + e.currentTarget.dataset.index + '].expiry']: '', confirmed: false });
+    const index = Number(e.currentTarget.dataset.index);
+    const list = (this.data.foods || []).map((row, i) => i === index ? { ...row, expiry: '' } : row);
+    this.setFoods(list, { confirmed: false });
   },
   toggleFoodEstimate(e) {
     const index = Number(e.currentTarget.dataset.index);
-    const food = this.data.foods && this.data.foods[index];
-    if (!food) return;
-    const next = food.source === 'estimate' ? 'manual' : 'estimate';
-    this.setData({ ['foods[' + index + '].source']: next, confirmed: false });
+    const list = (this.data.foods || []).map((row, i) => i === index ? { ...row, source: row.source === 'estimate' ? 'manual' : 'estimate' } : row);
+    this.setFoods(list, { confirmed: false });
   },
   estimateAllFoods() {
     const foods = this.data.foods || [];
     if (!foods.length) return;
     const updated = foods.map(f => (f.expiry ? f : { ...f, source: 'estimate' }));
-    this.setData({ foods: updated, confirmed: false, status: '已为未填日期的食材开启“参考保质期估算”（入库时按品类与存放位置自动填入，仅供参考）。' });
+    this.setFoods(updated, { confirmed: false, status: '已为未填日期的食材开启“参考保质期估算”（入库时按品类与存放位置自动填入，仅供参考）。' });
   },
   reconcileFoods() {
     const foods = this.data.foods || [];
@@ -328,15 +359,24 @@ Page({
     wx.navigateTo({ url: '/pages/reconcile/reconcile' });
   },
   chooseAlternative(e) {
-    const { index, name } = e.currentTarget.dataset;
-    const food = this.data.foods[index];
+    const index = Number(e.currentTarget.dataset.index);
+    const name = e.currentTarget.dataset.name;
+    const food = this.data.foods && this.data.foods[index];
     if (!food?.alternatives?.includes(name)) return;
-    this.changeFood({ currentTarget: { dataset: { index, field: 'name' } }, detail: { value: name } });
-    this.setData({ ['foods[' + index + '].alternatives']: [food.name] });
+    const list = this.data.foods.map((row, i) => {
+      if (i !== index) return row;
+      return {
+        ...row,
+        name,
+        unit: row.unitChosen ? row.unit : suggestedUnit(name),
+        alternatives: [food.name],
+      };
+    });
+    this.setFoods(list, { confirmed: false, error: '' });
   },
   removeFood(e) {
     const foods = this.data.foods.filter((_, index) => index !== Number(e.currentTarget.dataset.index));
-    this.setData({ foods, confirmed: false, error: '', status: foods.length ? '' : '已移除全部候选食材。' });
+    this.setFoods(foods, { confirmed: false, error: '', status: foods.length ? '' : '已移除全部候选食材。' });
   },
   useFoods() {
     return api.run(this, async () => {
@@ -354,7 +394,7 @@ Page({
       });
       if (!await api.ensure()) return;
       await api.write('item.add', { items });
-      this.setData({ foods: null, confirmed: false, status: '已将 ' + items.length + ' 项食材加入冰箱。' });
+      this.setFoods(null, { confirmed: false, status: '已将 ' + items.length + ' 项食材加入冰箱。' });
       wx.showToast({ title: '已入库' });
     });
   },

@@ -1,12 +1,14 @@
-.media-image,.media-video{width:100%;border-radius:16rpx}.media-video{height:400rpx}.ocr-text{display:block;white-space:pre-wrap;padding:20rpx;background:#f2f6fa;font-size:24rpx;max-height:400rpx;overflow:auto;margin:20rpx 0}checkbox-group{font-size:26rpx;margin:24rpx 0}
-.food-row{padding:24rpx 0;border-bottom:1rpx solid #e0e8ec}
-.model-selector{margin:24rpx 0}
-.model-selector radio-group{display:flex;flex-wrap:wrap;gap:24rpx;margin:20rpx 0}
-.model-selector label{display:flex;align-items:center;min-height:72rpx}
-.decode-fallback{margin:16rpx 0;padding:16rpx;border-radius:12rpx;background:#fff7f0;border:1rpx solid #f2c9a0}
+.media-image,.media-video{width:100%;border-radius:16rpx;background:#e6eef2}
+.media-video{height:400rpx}
+.ocr-text{display:block;white-space:pre-wrap;padding:20rpx;background:#f2f6fa;font-size:24rpx;max-height:400rpx;overflow:auto;margin:20rpx 0;border-radius:12rpx}
+checkbox-group{font-size:26rpx;margin:22rpx 0 12rpx}
+.decode-fallback{margin:16rpx 0;padding:18rpx;border-radius:14rpx;background:#fff7f0;border:2rpx solid #f2c9a0}
 .frame-strip{width:100%;white-space:nowrap;margin:16rpx 0}
 .frame-strip-inner{display:inline-flex;gap:16rpx;padding:4rpx 0}
-.frame-card{display:inline-flex;flex-direction:column;align-items:center;width:196rpx;padding:10rpx;border-radius:12rpx;background:#f4f7f9;border:1rpx solid #dce5ea;box-sizing:border-box}
-.frame-thumb{width:176rpx;height:132rpx;border-radius:8rpx;background:#e3eaee}
+.frame-card{display:inline-flex;flex-direction:column;align-items:center;width:196rpx;padding:10rpx;border-radius:14rpx;background:#f4f7f9;border:2rpx solid #dce5ea;box-sizing:border-box}
+.frame-thumb{width:176rpx;height:132rpx;border-radius:10rpx;background:#e3eaee}
 .frame-meta{font-size:22rpx;color:#51626f;margin-top:8rpx;white-space:nowrap}
 .frame-remove{margin-top:4rpx;padding:4rpx 12rpx;font-size:24rpx;min-height:48rpx}
+.receipt-quote{font-size:22rpx;color:#526b7d;background:#f1f5f8;padding:10rpx 14rpx;border-radius:10rpx;margin:10rpx 0;word-break:break-all}
+.count-note{font-size:22rpx;color:#4f687a;margin:8rpx 0;line-height:1.55}
+.count-note.warn{color:#8f5a14;font-weight:500}

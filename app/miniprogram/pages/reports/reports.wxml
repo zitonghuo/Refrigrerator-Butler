@@ -1,1 +1,81 @@
-<view class="wrap"><view class="eyebrow">记录吃掉的，也看见浪费的</view><view class="title">冰箱周报</view><view class="period"><button class="{{days===7?'':'secondary'}}" data-days="7" bindtap="period" disabled="{{loading}}">近 7 天</button><button class="{{days===30?'':'secondary'}}" data-days="30" bindtap="period" disabled="{{loading}}">近 30 天</button></view><view wx:if="{{error}}" class="error">{{error}}<button bindtap="refresh">重试</button></view><view wx:if="{{loading}}" class="detail">正在整理记录…</view><block wx:if="{{report}}"><view class="detail">{{report.from}} 至 {{report.to}}</view><view wx:if="{{report.partial}}" class="notice">这段时间的历史记录不完整，以下只统计已有记录。</view><view class="panel"><view wx:for="{{totals}}" wx:key="name" class="entry"><view class="heading"><view>{{item.name}}</view><text wx:if="{{item.count!==null}}" class="badge">{{item.count}} 次</text></view><view class="quantity">{{item.text}}</view></view></view><view class="section-title">每天的记录</view><view class="panel"><view wx:for="{{daily}}" wx:key="date" class="entry"><view>{{item.date}}</view><view class="detail">{{item.text}}</view></view><view wx:if="{{!daily.length}}" class="detail">还没有操作记录，添加或消耗食材后这里会出现统计。</view></view><view class="detail">{{report.note}}</view><view class="detail">{{report.amountReason}}</view></block></view>
+<view class="wrap">
+  <view class="eyebrow">记录吃掉的，也看见浪费的</view>
+  <view class="title">冰箱周报</view>
+  <view class="period">
+    <button class="{{days===7?'':'secondary'}}" data-days="7" bindtap="period" disabled="{{loading}}">近 7 天</button>
+    <button class="{{days===30?'':'secondary'}}" data-days="30" bindtap="period" disabled="{{loading}}">近 30 天</button>
+  </view>
+  <view wx:if="{{error}}" class="error">{{error}}<button bindtap="refresh">重试</button></view>
+  <view wx:if="{{loading}}" class="detail">正在整理记录…</view>
+
+  <block wx:if="{{report}}">
+    <view class="detail">统计区间：{{report.from}} 至 {{report.to}}</view>
+    <view wx:if="{{report.partial}}" class="notice detail">这段时间的历史记录不完整，以下只统计已有记录。</view>
+
+    <view wx:if="{{ratio}}" class="panel">
+      <view class="heading">
+        <view class="section-title">消耗 vs 丢弃（按次数）</view>
+        <text class="badge {{ratio.discardPct >= 30 ? 'missing' : ratio.discardPct > 0 ? 'warn' : 'ok'}}">利用率 {{ratio.consumePct}}%</text>
+      </view>
+      <view class="split-track">
+        <view wx:if="{{ratio.consumePct}}" class="split-seg bar-consume" style="width:{{ratio.consumePct}}%"></view>
+        <view wx:if="{{ratio.discardPct}}" class="split-seg bar-discard" style="width:{{ratio.discardPct}}%"></view>
+      </view>
+      <view class="legend-row">
+        <view class="legend-item"><view class="dot bar-consume"></view>消耗 {{ratio.consumeCnt}} 次（{{ratio.consumePct}}%）</view>
+        <view class="legend-item"><view class="dot bar-discard"></view>丢弃 {{ratio.discardCnt}} 次（{{ratio.discardPct}}%）</view>
+      </view>
+      <view wx:if="{{ratio.nearCnt}}" class="detail" style="margin-bottom:0">其中抢救临期食材消耗 <text style="font-weight:700;color:#94601f">{{ratio.nearCnt}}</text> 次。</view>
+    </view>
+
+    <view class="panel">
+      <view class="section-title">操作分布</view>
+      <view wx:for="{{totals}}" wx:key="key" class="entry">
+        <view class="heading">
+          <view class="name" style="font-size:27rpx">{{item.name}}</view>
+          <text wx:if="{{item.count!==null}}" class="badge">{{item.count}} 次</text>
+        </view>
+        <view class="hbar-track">
+          <view class="hbar-fill {{item.color}}" style="width:{{item.pct}}%"></view>
+        </view>
+        <view class="detail" style="margin:6rpx 0 0">{{item.text}}</view>
+      </view>
+    </view>
+
+    <view wx:if="{{chartDays.length}}" class="panel">
+      <view class="heading">
+        <view class="section-title">每日活跃趋势（次数）</view>
+        <text class="muted">最多近 10 个活跃日</text>
+      </view>
+      <view class="vchart">
+        <view wx:for="{{chartDays}}" wx:key="date" class="vcol">
+          <view class="vcol-num">{{item.total}}</view>
+          <view class="vcol-track">
+            <view wx:if="{{item.adjPct}}" class="vseg bar-adjust" style="height:{{item.adjPct}}%"></view>
+            <view wx:if="{{item.disPct}}" class="vseg bar-discard" style="height:{{item.disPct}}%"></view>
+            <view wx:if="{{item.conPct}}" class="vseg bar-consume" style="height:{{item.conPct}}%"></view>
+            <view wx:if="{{item.inPct}}" class="vseg bar-in" style="height:{{item.inPct}}%"></view>
+          </view>
+          <view class="vcol-date">{{item.shortDate}}</view>
+        </view>
+      </view>
+      <view class="legend-row">
+        <view class="legend-item"><view class="dot bar-in"></view>入库</view>
+        <view class="legend-item"><view class="dot bar-consume"></view>消耗</view>
+        <view class="legend-item"><view class="dot bar-discard"></view>丢弃</view>
+        <view class="legend-item"><view class="dot bar-adjust"></view>盘点</view>
+      </view>
+    </view>
+
+    <view class="section-title">每日明细</view>
+    <view class="panel">
+      <view wx:for="{{daily}}" wx:key="date" class="entry">
+        <view class="name" style="font-size:26rpx">{{item.date}}</view>
+        <view class="detail" style="margin:6rpx 0 0">{{item.text}}</view>
+      </view>
+      <view wx:if="{{!daily.length}}" class="detail">还没有操作记录，添加或消耗食材后这里会出现统计图表。</view>
+    </view>
+    <view class="detail">{{report.note}}</view>
+    <view class="detail">{{report.amountReason}}</view>
+  </block>
+</view>

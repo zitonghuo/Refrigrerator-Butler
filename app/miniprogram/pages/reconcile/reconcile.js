@@ -1,9 +1,12 @@
-const { units, suggestedUnit } = require('../../utils/food-units');
+const { units, suggestedUnit, summarizeFoods } = require('../../utils/food-units');
 const api = require('../../utils/api');
 
 const DRAFT_KEY = 'reconcile-draft-v1';
 const blank = () => ({ name: '', quantity: '1', unit: '个', unitChosen: false, location: '冷藏', expiry: '', source: 'manual' });
 const statusLabel = { same: '一致', more: '增多', less: '减少' };
+const packReconcileRows = rows => typeof summarizeFoods === 'function'
+  ? summarizeFoods(rows, { allowZero: true })
+  : { foods: rows, summary: { total: rows.length, missing: 0, uncertain: 0, ready: rows.length, attention: 0, noDate: 0 } };
 
 function readDraft() {
   const draft = wx.getStorageSync(DRAFT_KEY);
@@ -19,9 +22,14 @@ Page({
     error: '',
     status: '',
     rows: [blank()],
+    rowSummary: { total: 1, missing: 1, uncertain: 0, ready: 0, attention: 1, noDate: 1 },
     sourceHint: '',
     result: null,
     doneKeys: {},
+  },
+  syncRows(rows, extra = {}) {
+    const packed = packReconcileRows(rows);
+    this.setData({ rows: packed.foods, rowSummary: packed.summary, ...extra });
   },
   onShow() {
     const draft = readDraft();
@@ -40,15 +48,16 @@ Page({
           source: r.source || 'manual',
         }));
         wx.removeStorageSync(DRAFT_KEY);
-        this.setData({
-          rows: rows.length ? rows : [blank()],
-          sourceHint: draft.from === 'media' ? '已带入刚识别的 ' + rows.length + ' 项食材，请补全空缺数量后开始比对。' : '',
+        this.syncRows(rows.length ? rows : [blank()], {
+          sourceHint: draft.from === 'media' ? '已带入刚识别的 ' + rows.length + ' 项食材，标红项请补全实盘数量后开始比对。' : '',
           result: null,
           doneKeys: {},
           error: '',
           status: '',
         });
       }
+    } else if (this.data.rows.length && !this.data.rows[0]._ui) {
+      this.syncRows(this.data.rows);
     }
   },
   openMedia() {
@@ -74,8 +83,7 @@ Page({
         expiry: '',
         source: 'manual',
       }));
-      this.setData({
-        rows: rows.length ? rows : [blank()],
+      this.syncRows(rows.length ? rows : [blank()], {
         sourceHint: rows.length ? '已载入当前账面 ' + rows.length + ' 组食材，直接修改实盘数量（可填 0 表示已用完）后比对。' : '当前冰箱暂无在库食材。',
         result: null,
         doneKeys: {},
@@ -84,27 +92,31 @@ Page({
     });
   },
   input(e) {
-    const { index, field } = e.currentTarget.dataset;
+    const index = Number(e.currentTarget.dataset.index);
+    const field = e.currentTarget.dataset.field;
     const value = e.detail.value;
-    const path = 'rows[' + index + ']';
-    const patch = { [path + '.' + field]: value, result: null, error: '' };
-    if (field === 'unit') patch[path + '.unitChosen'] = true;
-    if (field === 'name' && !this.data.rows[index].unitChosen) patch[path + '.unit'] = suggestedUnit(value);
-    this.setData(patch);
+    const next = this.data.rows.map((r, i) => {
+      if (i !== index) return r;
+      const updated = { ...r, [field]: value };
+      if (field === 'unit') updated.unitChosen = true;
+      if (field === 'name' && !r.unitChosen) updated.unit = suggestedUnit(value);
+      return updated;
+    });
+    this.syncRows(next, { result: null, error: '' });
   },
   chooseUnit(e) {
     const index = Number(e.currentTarget.dataset.index);
-    const path = 'rows[' + index + ']';
-    this.setData({ [path + '.unit']: units[Number(e.detail.value)], [path + '.unitChosen']: true, result: null });
+    const next = this.data.rows.map((r, i) => i === index ? { ...r, unit: units[Number(e.detail.value)], unitChosen: true } : r);
+    this.syncRows(next, { result: null });
   },
   addRow() {
     if (this.data.rows.length >= 50) return;
-    this.setData({ rows: [...this.data.rows, blank()], result: null });
+    this.syncRows([...this.data.rows, blank()], { result: null });
   },
   removeRow(e) {
     const idx = Number(e.currentTarget.dataset.index);
     const next = this.data.rows.filter((_, i) => i !== idx);
-    this.setData({ rows: next.length ? next : [blank()], result: null });
+    this.syncRows(next.length ? next : [blank()], { result: null });
   },
   compare() {
     return api.run(this, async () => {

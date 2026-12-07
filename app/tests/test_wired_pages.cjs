@@ -289,3 +289,70 @@ test('media exposes single-item button, estimate toggle and handoff to reconcile
   assert.ok(detailMarkup.includes('item.aliasOf'));
   assert.ok(detailMarkup.includes('item.estimateBasis'));
 });
+
+test('food assessment classifies missing vs uncertain vs ready and sorts attention items first', () => {
+  const { assessFood, summarizeFoods, sortFoodsForReview } = foodUnits;
+  const rows = [
+    { name: '苹果', quantity: 3, unit: '个', location: '冷藏', expiry: '2026-12-20', source: 'label' },
+    { name: '桃子', quantity: 2, unit: '个', location: '冷藏', expiry: '', source: 'manual', conflictCount: 1, alternatives: ['苹果'] },
+    { name: '瓜', quantity: 1, unit: '个', location: '冷藏', expiry: '', source: 'manual', receiptLine: '1 瓜 5.00' },
+    { name: '牛肉', quantity: null, unit: 'g', location: '冷藏', expiry: '', source: 'manual' },
+  ];
+  const sorted = sortFoodsForReview(rows);
+  assert.deepEqual(sorted.map(r => r.name), ['牛肉', '桃子', '瓜', '苹果']);
+  const packed = summarizeFoods(sorted);
+  assert.deepEqual(packed.summary, { total: 4, missing: 1, uncertain: 2, ready: 1, attention: 3, noDate: 3 });
+  assert.equal(packed.foods[0]._ui.reviewState, 'missing');
+  assert.equal(packed.foods[1]._ui.stateBadge, '归属争议');
+  assert.equal(packed.foods[2]._ui.stateBadge, '疑似漏字');
+  assert.equal(packed.foods[3]._ui.reviewState, 'ready');
+  assert.equal(assessFood({ name: '番茄', quantity: 0, unit: '个' }, { allowZero: true }).isMissing, false);
+  assert.equal(assessFood({ name: '番茄', quantity: 0, unit: '个' }).isMissing, true);
+});
+
+test('add strips internal _ui metadata on save; shopping groups items; reports computes chart ratios', async () => {
+  let switched = '';
+  const a = loadPage('pages/add/add.js', { wx: { switchTab: o => { switched = o.url; } } });
+  a.page.input({ currentTarget: { dataset: { index: 0, field: 'name' } }, detail: { value: '鸡蛋' } });
+  a.page.pickLocation({ currentTarget: { dataset: { index: 0, location: '常温' } } });
+  a.page.pickSource({ currentTarget: { dataset: { index: 0, source: 'estimate' } } });
+  assert.equal(a.page.data.rowSummary.missing, 0);
+  await a.page.save();
+  assert.equal(switched, '/pages/home/home');
+  assert.equal(Object.hasOwn(a.writes[0].data.items[0], '_ui'), false);
+  assert.equal(Object.hasOwn(a.writes[0].data.items[0], 'unitChosen'), false);
+  assert.equal(a.writes[0].data.items[0].location, '常温');
+  assert.equal(a.writes[0].data.items[0].source, 'estimate');
+
+  const s = loadPage('pages/shopping/shopping.js', {
+    onCall: () => ({ shopping: [{ id: '1', name: '牛奶', done: false, version: 1 }, { id: '2', name: '番茄', done: true, version: 2 }] }),
+  });
+  await s.page.refresh();
+  assert.equal(s.page.data.todoItems.length, 1);
+  assert.equal(s.page.data.doneItems.length, 1);
+  s.page.add();
+  assert.match(s.page.data.error, /请先输入/);
+
+  const r = loadPage('pages/reports/reports.js', {
+    onCall: () => ({
+      from: '2026-12-01', to: '2026-12-07', partial: false, note: '', amountReason: '',
+      totals: {
+        in: { count: 4, units: { 个: 8 } },
+        consume: { count: 3, units: { 个: 5 } },
+        discard: { count: 1, units: { 个: 1 } },
+        adjust: { count: 0, units: {} },
+        nearExpiryConsumed: { count: 2, units: { 个: 3 } },
+      },
+      byDay: [
+        { date: '2026-12-06', in: { count: 2, units: { 个: 4 } }, consume: { count: 1, units: { 个: 2 } } },
+        { date: '2026-12-07', in: { count: 2, units: { 个: 4 } }, consume: { count: 2, units: { 个: 3 } }, discard: { count: 1, units: { 个: 1 } } },
+      ],
+    }),
+  });
+  await r.page.refresh();
+  assert.equal(r.page.data.ratio.consumePct, 75);
+  assert.equal(r.page.data.ratio.discardPct, 25);
+  assert.equal(r.page.data.chartDays.length, 2);
+  assert.equal(r.page.data.chartDays[1].total, 5);
+  assert.equal(r.page.data.daily[0].date, '2026-12-07');
+});

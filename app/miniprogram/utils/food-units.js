@@ -11,4 +11,85 @@ function prepareFood(food) {
   if (food.quantity && food.unit) return { ...food, unitChosen: true };
   return { ...food, unit: suggestedUnit(food.name), unitChosen: false };
 }
-module.exports = { units, suggestedUnit, prepareFood };
+
+function assessFood(food, options = {}) {
+  const allowZero = options.allowZero === true;
+  const name = typeof food?.name === 'string' ? food.name.trim() : '';
+  const unit = typeof food?.unit === 'string' ? food.unit.trim() : '';
+  const rawQty = food?.quantity === '' || food?.quantity == null ? '' : String(food.quantity).trim();
+  const numQty = Number(rawQty);
+  const missingName = !name;
+  const missingQty = rawQty === '' || !Number.isFinite(numQty) || (allowZero ? numQty < 0 : numQty <= 0);
+  const missingUnit = !unit;
+  const missingDate = !((food?.expiry || '').trim()) && food?.source !== 'estimate';
+
+  const hasConflict = Boolean((Array.isArray(food?.conflictIds) && food.conflictIds.length) || Number(food?.conflictCount) > 0);
+  const hasAlternative = Boolean(Array.isArray(food?.alternatives) && food.alternatives.length);
+  const shortReceipt = Boolean(food?.receiptLine && name.length === 1);
+  const uncounted = Boolean(food?.countNote && /未获得可核对|计数暂不可用/.test(food.countNote));
+
+  const isMissing = missingName || missingQty || missingUnit;
+  const isUncertain = hasConflict || hasAlternative || shortReceipt || uncounted;
+  const reasons = [];
+  if (missingName) reasons.push('缺名称');
+  if (missingQty) reasons.push('待填数量');
+  if (missingUnit) reasons.push('缺单位');
+  if (hasConflict) reasons.push('归属争议');
+  else if (hasAlternative) reasons.push('有备选名');
+  if (shortReceipt) reasons.push('疑似漏字');
+  if (uncounted && !missingQty) reasons.push('无检测框');
+
+  const reviewState = isMissing ? 'missing' : isUncertain ? 'uncertain' : 'ready';
+  const stateBadge = reviewState === 'missing'
+    ? (missingQty && !missingName && !missingUnit ? '待补数量' : '信息未填')
+    : reviewState === 'uncertain'
+      ? (hasConflict ? '归属争议' : shortReceipt ? '疑似漏字' : hasAlternative ? '请核对名称' : '请核对数量')
+      : '已就绪';
+
+  return {
+    missingName,
+    missingQty,
+    missingUnit,
+    missingDate,
+    hasConflict,
+    hasAlternative,
+    shortReceipt,
+    uncounted,
+    isMissing,
+    isUncertain,
+    needsAttention: isMissing || isUncertain,
+    reviewState,
+    stateBadge,
+    reasons,
+  };
+}
+
+function summarizeFoods(foods, options = {}) {
+  const list = Array.isArray(foods) ? foods : [];
+  let missing = 0;
+  let uncertain = 0;
+  let ready = 0;
+  let noDate = 0;
+  const decorated = list.map((row, idx) => {
+    const _ui = assessFood(row, options);
+    if (_ui.reviewState === 'missing') missing++;
+    else if (_ui.reviewState === 'uncertain') uncertain++;
+    else ready++;
+    if (_ui.missingDate) noDate++;
+    return { ...row, _ui, _origIndex: idx };
+  });
+  return {
+    foods: decorated,
+    summary: { total: list.length, missing, uncertain, ready, attention: missing + uncertain, noDate },
+  };
+}
+
+function sortFoodsForReview(foods) {
+  const rank = { missing: 0, uncertain: 1, ready: 2 };
+  return [...(Array.isArray(foods) ? foods : [])]
+    .map((item, idx) => ({ item, idx, r: rank[assessFood(item).reviewState] ?? 2 }))
+    .sort((a, b) => a.r - b.r || a.idx - b.idx)
+    .map(entry => entry.item);
+}
+
+module.exports = { units, suggestedUnit, prepareFood, assessFood, summarizeFoods, sortFoodsForReview };
