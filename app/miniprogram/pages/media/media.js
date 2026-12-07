@@ -295,6 +295,38 @@ Page({
   clearFoodDate(e) {
     this.setData({ ['foods[' + e.currentTarget.dataset.index + '].expiry']: '', confirmed: false });
   },
+  toggleFoodEstimate(e) {
+    const index = Number(e.currentTarget.dataset.index);
+    const food = this.data.foods && this.data.foods[index];
+    if (!food) return;
+    const next = food.source === 'estimate' ? 'manual' : 'estimate';
+    this.setData({ ['foods[' + index + '].source']: next, confirmed: false });
+  },
+  estimateAllFoods() {
+    const foods = this.data.foods || [];
+    if (!foods.length) return;
+    const updated = foods.map(f => (f.expiry ? f : { ...f, source: 'estimate' }));
+    this.setData({ foods: updated, confirmed: false, status: '已为未填日期的食材开启“参考保质期估算”（入库时按品类与存放位置自动填入，仅供参考）。' });
+  },
+  reconcileFoods() {
+    const foods = this.data.foods || [];
+    if (!foods.length) return;
+    const auth = api.current();
+    wx.setStorageSync('reconcile-draft-v1', {
+      uid: auth && auth.user ? auth.user.id : '',
+      homeId: auth && auth.user ? auth.user.homeId : '',
+      from: 'media',
+      rows: foods.map(f => ({
+        name: (f.name || '').trim(),
+        quantity: f.quantity == null || f.quantity === '' ? '' : f.quantity,
+        unit: (f.unit || '').trim() || '个',
+        location: f.location || '冷藏',
+        expiry: f.expiry || '',
+        source: f.source || 'manual',
+      })),
+    });
+    wx.navigateTo({ url: '/pages/reconcile/reconcile' });
+  },
   chooseAlternative(e) {
     const { index, name } = e.currentTarget.dataset;
     const food = this.data.foods[index];

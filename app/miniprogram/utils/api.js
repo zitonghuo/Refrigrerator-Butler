@@ -66,6 +66,7 @@ function clearLocal() {
   wx.removeStorageSync('last-user-v2');
   wx.removeStorageSync('consent-v2');
   wx.removeStorageSync('add-draft-v2');
+  wx.removeStorageSync('reconcile-draft-v1');
   session(null);
 }
 async function ensure(home = true) {

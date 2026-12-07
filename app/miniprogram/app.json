@@ -14,7 +14,9 @@
     "pages/today/today",
     "pages/recipes/recipes",
     "pages/reports/reports",
-    "pages/reminders/reminders"
+    "pages/reminders/reminders",
+    "pages/reconcile/reconcile",
+    "pages/aliases/aliases"
   ],
   "window": {
     "navigationBarTitleText": "小满冰箱",

@@ -150,3 +150,42 @@ test('updating a batch can trigger or clear estimation', async () => {
   snapshot = await f.read('a', 'snapshot');
   assert.equal(snapshot.items[0].estimateBasis, undefined);
 });
+
+test('expanded shelf-life table covers common household items and avoids substring traps', () => {
+  const { shelfDays } = require('../cloudfunctions/fridgeApi/insights');
+  const cases = [
+    ['番茄', '冷藏', '瓜茄椒豆', 7],
+    ['黄瓜', '冷藏', '瓜茄椒豆', 7],
+    ['西兰花', '冷藏', '结球花菜', 7],
+    ['大白菜', '冷藏', '结球花菜', 7],
+    ['小白菜', '冷藏', '叶菜', 3],
+    ['大蒜', '常温', '葱姜蒜', 14],
+    ['蒜苗', '冷藏', '叶菜', 3],
+    ['苹果', '冷藏', '耐储水果', 14],
+    ['鸭梨', '冷藏', '耐储水果', 14],
+    ['牛油果', '冷藏', '水果', 5],
+    ['蟹味菇', '冷藏', '菌菇', 5],
+    ['黄豆芽', '冷藏', '叶菜', 3],
+    ['黄豆', '常温', '粮谷', 120],
+    ['牛肉干', '常温', '干货', 90],
+    ['干香菇', '常温', '干货', 90],
+    ['鱼豆腐', '冷藏', '加工丸肠', 7],
+    ['蚝油', '冷藏', '调味品', 90],
+    ['蒜蓉酱', '冷藏', '调味品', 90],
+    ['卤蛋', '冷藏', '熟食', 2],
+    ['咸鸭蛋', '冷藏', '腌渍', 30],
+    ['速冻水饺', '冷冻', '速冻食品', 180],
+    ['橙汁', '冷藏', '鲜饮果汁', 5],
+    ['纯牛奶', '常温', '常温奶', 30],
+    ['鲜牛奶', '冷藏', '奶', 7],
+    ['奶酪', '冷藏', '奶酪黄油', 30],
+    ['梅花肉', '冷藏', '肉类', 2],
+  ];
+  for (const [name, location, expectedRule, expectedDays] of cases) {
+    assert.deepEqual(
+      shelfDays(name, location),
+      { rule: expectedRule, days: expectedDays },
+      `${name} (${location})`
+    );
+  }
+});

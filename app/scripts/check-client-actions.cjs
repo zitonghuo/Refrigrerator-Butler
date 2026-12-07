@@ -15,7 +15,7 @@ function walk(dir) {
     if (entry.isDirectory()) { if (entry.name !== 'node_modules') walk(full); continue; }
     if (!entry.name.endsWith('.js')) continue;
     const source = fs.readFileSync(full, 'utf8');
-    for (const match of source.matchAll(/api\.(?:call|write)\(\s*['"]([a-zA-Z.]+)['"]/g)) used.add(match[1]);
+    for (const match of source.matchAll(/(?:api\.(?:call|write)|this\.confirm)\(\s*['"]([a-zA-Z.]+)['"]/g)) used.add(match[1]);
   }
 }
 

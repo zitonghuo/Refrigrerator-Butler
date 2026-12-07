@@ -1,1 +1,48 @@
-<view class="wrap"><view class="eyebrow">用已有食材，少买一点</view><view class="title">冰箱里能做什么</view><picker range="{{options}}" value="{{servings-1}}" bindchange="servings" disabled="{{loading || busy}}"><view class="picker">用餐人数<text>{{servings}} 人 ›</text></view></picker><view wx:if="{{error}}" class="error">{{error}}<button bindtap="refresh">重试</button></view><view wx:if="{{loading}}" class="detail">正在匹配食材…</view><view class="panel" wx:for="{{recipes}}" wx:key="id"><view class="heading"><view class="name">{{item.name}}</view><text class="badge">约 {{item.minutes}} 分钟</text></view><view class="detail">已有：{{item.matchedText}}</view><view class="detail">还缺：{{item.missingText}}</view><view class="steps" wx:for="{{item.steps}}" wx:for-item="step" wx:for-index="stepIndex" wx:key="*this">{{stepIndex+1}}. {{step}}</view><button wx:if="{{item.missing.length}}" class="secondary" data-id="{{item.id}}" bindtap="buy" disabled="{{busy || loading}}">把缺少的食材加入采购</button></view><view class="detail">{{note}}</view></view>
+<view class="wrap">
+  <view class="eyebrow">用已有食材，少买一点</view>
+  <view class="title">冰箱里能做什么</view>
+  <picker range="{{options}}" value="{{servings-1}}" bindchange="servings" disabled="{{loading || busy}}">
+    <view class="picker">用餐人数<text>{{servings}} 人 ›</text></view>
+  </picker>
+  <view class="panel">
+    <view class="label">排除忌口 / 不吃的食材（空格或逗号分隔，最多 10 个）</view>
+    <input value="{{excludeInput}}" bindinput="inputExclude" placeholder="例如：香菜 花生 辣椒" maxlength="100" disabled="{{loading || busy}}"/>
+    <view class="row">
+      <button class="secondary field" bindtap="applyExclude" disabled="{{loading || busy}}">应用筛选</button>
+      <button wx:if="{{excludeTags.length || excludeInput}}" class="text-button" bindtap="clearExclude" disabled="{{loading || busy}}">清空</button>
+    </view>
+    <view wx:if="{{excludeText}}" class="detail">已排除：{{excludeText}}</view>
+  </view>
+
+  <view class="tabs">
+    <button class="{{tab==='ready'?'active':''}}" data-tab="ready" bindtap="switchTab">可做 {{stats.ready}}</button>
+    <button class="{{tab==='almost'?'active':''}}" data-tab="almost" bindtap="switchTab">差1样 {{stats.almost}}</button>
+    <button class="{{tab==='inspiration'?'active':''}}" data-tab="inspiration" bindtap="switchTab">灵感 {{stats.inspiration}}</button>
+    <button class="{{tab==='all'?'active':''}}" data-tab="all" bindtap="switchTab">全部 {{stats.total}}</button>
+  </view>
+
+  <view wx:if="{{error}}" class="error">{{error}}<button bindtap="refresh">重试</button></view>
+  <view wx:if="{{loading}}" class="detail">正在匹配食材…</view>
+
+  <view class="panel" wx:for="{{visible}}" wx:key="id">
+    <view class="heading">
+      <view class="name food-name">{{item.name}}</view>
+      <text class="badge">约 {{item.minutes}} 分钟</text>
+    </view>
+    <view wx:if="{{item.expiring}}" class="detail"><text class="badge urgent">优先清临期 ×{{item.expiring}}</text></view>
+    <view wx:if="{{item.metaText}}" class="detail">{{item.metaText}}</view>
+    <view class="detail">已有：{{item.matchedText}}</view>
+    <view class="detail">还缺：{{item.missingText}}</view>
+    <button wx:if="{{item.steps.length}}" class="text-button" data-id="{{item.id}}" bindtap="toggleSteps">{{expanded[item.id]?'收起做法步骤':'展开做法步骤（'+item.steps.length+' 步）'}}</button>
+    <block wx:if="{{expanded[item.id]}}">
+      <view class="steps" wx:for="{{item.steps}}" wx:for-item="step" wx:for-index="stepIndex" wx:key="*this">{{stepIndex+1}}. {{step}}</view>
+    </block>
+    <button wx:if="{{item.missing.length}}" class="secondary" data-id="{{item.id}}" bindtap="buy" disabled="{{busy || loading}}">把缺少的食材加入采购</button>
+  </view>
+
+  <view wx:if="{{!loading && !error && !visible.length}}" class="panel empty">
+    <view class="name">当前分组暂无匹配菜谱</view>
+    <view class="detail">可以切换到“差1样”或“灵感”看看，或调整忌口筛选条件。</view>
+  </view>
+  <view class="detail">{{note}}</view>
+</view>

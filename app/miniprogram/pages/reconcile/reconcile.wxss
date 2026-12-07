@@ -1,0 +1,3 @@
+.reconcile-row{padding:20rpx 0;border-bottom:1rpx solid #e3ebf0}
+.reconcile-row:last-child{border-bottom:0}
+.batch-line{padding:8rpx 0}

@@ -16,6 +16,7 @@
     <button wx:if="{{cloudEnabled}}" bindtap="upload" loading="{{busy}}" disabled="{{busy}}">上传并保存</button>
     <view wx:if="{{local.kind==='image'}}" class="detail">智谱判断种类，计数模型辅助统计可见目标；结果可在下方修改，确认后入库。</view>
     <button wx:if="{{local.kind==='image'}}" bindtap="recognizeGlm" loading="{{busy}}" disabled="{{busy || loading}}">识别食材并计数</button>
+    <button wx:if="{{local.kind==='image'}}" class="secondary" data-kind="single" bindtap="recognizeGlm" loading="{{busy}}" disabled="{{busy || loading}}">辨认单个食材（含备选）</button>
     <button wx:if="{{local.kind==='image'}}" data-kind="receipt" bindtap="recognizeGlm" loading="{{busy}}" disabled="{{busy}}">{{receiptProgress || '识别小票商品名'}}</button>
     <view wx:if="{{local.kind==='video'}}" class="detail">在本机抽取 2–5 张清晰关键帧（自动过滤模糊与重复），确认无隐私画面后再发送；整段视频仅消耗 1 次额度，数量按单帧最多可见目标估算。</view>
     <button wx:if="{{local.kind==='video'}}" bindtap="extractFrames" loading="{{busy}}" disabled="{{busy || loading}}">{{videoProgress || '提取关键帧并预览'}}</button>
@@ -59,7 +60,7 @@
     <button bindtap="use" disabled="{{busy || !confirmed}}">带入入库表单</button>
   </view>
   <view wx:if="{{foods}}" class="panel">
-    <view class="section-title">画面里的食材（{{foods.length}}）</view>
+    <view class="heading"><view class="section-title">画面里的食材（{{foods.length}}）</view><button wx:if="{{foods.length}}" class="text-button" bindtap="estimateAllFoods" disabled="{{busy}}">空日期自动估算</button></view>
     <view wx:for="{{foods}}" wx:key="index" class="food-row">
       <view wx:if="{{item.receiptLine}}" class="detail">票面文字：{{item.receiptLine}}</view><view wx:if="{{item.receiptLine && item.name.length === 1}}" class="detail">可能漏字，请对照照片补全。</view><view class="heading"><view class="label">食材 {{index+1}}</view><button class="text-button danger" data-index="{{index}}" bindtap="removeFood" disabled="{{busy}}">移除</button></view>
       <view wx:if="{{item.countNote}}" class="detail">{{item.countNote}}</view>
@@ -68,11 +69,15 @@
       <view class="row"><view class="field"><view class="label">数量</view><input type="digit" value="{{item.quantity || ''}}" placeholder="填写数量" data-index="{{index}}" data-field="quantity" bindinput="changeFood" disabled="{{busy}}"/></view>
       <view class="field"><view class="label">单位</view><picker range="{{units}}" data-index="{{index}}" bindchange="chooseUnit" disabled="{{busy}}"><view class="picker">{{item.unit || '选单位'}} ▾</view></picker><input placeholder="或输入自定义单位" value="{{item.unit}}" maxlength="12" data-index="{{index}}" data-field="unit" bindinput="changeFood" disabled="{{busy}}"/></view></view>
       <picker range="{{locations}}" value="{{item.location === '冷冻' ? 1 : item.location === '常温' ? 2 : 0}}" data-index="{{index}}" data-field="location" bindchange="changeFood" disabled="{{busy}}"><view class="picker">存放位置<text>{{item.location}} ›</text></view></picker>
-      <picker mode="date" value="{{item.expiry}}" data-index="{{index}}" data-field="expiry" bindchange="changeFood" disabled="{{busy}}"><view class="picker">到期日期<text>{{item.expiry || '选填'}} ›</text></view></picker>
-      <button wx:if="{{item.expiry}}" class="text-button" data-index="{{index}}" bindtap="clearFoodDate" disabled="{{busy}}">清除日期</button>
+      <picker mode="date" value="{{item.expiry}}" data-index="{{index}}" data-field="expiry" bindchange="changeFood" disabled="{{busy}}"><view class="picker">到期日期<text>{{item.expiry || (item.source === 'estimate' ? '入库自动估算' : '选填')}} ›</text></view></picker>
+      <view class="row">
+        <button wx:if="{{item.expiry}}" class="text-button" data-index="{{index}}" bindtap="clearFoodDate" disabled="{{busy}}">清除日期</button>
+        <button wx:if="{{!item.expiry}}" class="text-button" data-index="{{index}}" bindtap="toggleFoodEstimate" disabled="{{busy}}">{{item.source === 'estimate' ? '✓ 将按品类估算参考到期日（点击取消）' : '留空时按品类估算到期日'}}</button>
+      </view>
     </view>
     <checkbox-group wx:if="{{foods.length}}" bindchange="agreement"><label><checkbox value="checked" checked="{{confirmed}}" disabled="{{busy}}"/>我已核对以上食材</label></checkbox-group>
     <button wx:if="{{foods.length}}" bindtap="useFoods" loading="{{busy}}" disabled="{{busy || !confirmed}}">确认入库 · {{foods.length}} 项</button>
+    <button wx:if="{{foods.length}}" class="secondary" bindtap="reconcileFoods" disabled="{{busy}}">与现有库存盘点对账</button>
   </view>
   <button wx:if="{{!cloudEnabled}}" class="secondary" bindtap="manual" disabled="{{busy}}">手动添加食材</button>
   <view wx:if="{{cloudEnabled}}" class="section-title">{{itemId?'这份食材的附件':'家庭照片与视频'}}</view>
