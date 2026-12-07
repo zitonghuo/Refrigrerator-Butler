@@ -1,7 +1,8 @@
 const api = require('./api');
 
 // Budget for the encoded field as sent over the wire, including Base64 expansion.
-const maxEncodedLength = 80 * 1024;
+// 180 KB stays safely within wx.cloud.callFunction limits while preserving ~1024px detail.
+const maxEncodedLength = 180 * 1024;
 const presets = [[1280, 82], [1024, 74], [896, 64], [768, 55], [640, 50], [512, 42], [384, 30]];
 
 async function recognize(path, consentVersion, kind = 'photo', counting = false) {

@@ -104,6 +104,20 @@ test('count fusion rejects invented and conflicting IDs, and never estimates gra
  const rows=parse('{"candidates":[{"name":"苹果"},{"name":"梨"},{"name":"牛肉"}]}');
  const result=applyCounts(rows,{candidates:[{name:'苹果',ids:[1,1,2,99]},{name:'梨',ids:[2,3]},{name:'牛肉',ids:[4],quantity:500}]},4);
  assert.deepEqual(result.map(r=>r.quantity),[1,1,null]);assert.equal(result[2].detectedCount,1);
+ assert.deepEqual(result[0].conflictIds,[2]);assert.deepEqual(result[1].conflictIds,[2]);
+});
+
+test('count fusion normalizes synonyms, maps household countable units, and surfaces pure conflicts',()=>{
+ const {applyCounts}=require('../cloudfunctions/fridgeApi/count-fusion');
+ const rows=parse('{"candidates":[{"name":"番茄"},{"name":"西红柿"},{"name":"香蕉"},{"name":"西兰花"},{"name":"盒装牛奶"},{"name":"葡萄"}]}');
+ const merged=applyCounts(rows,{candidates:[
+  {name:'番茄',ids:[1]},{name:'西红柿',ids:[2]},{name:'香蕉',ids:[3,4]},{name:'西兰花',ids:[5]},{name:'盒装牛奶',ids:[6]},{name:'葡萄',ids:[7,8]}
+ ]},8);
+ assert.deepEqual(merged.map(r=>[r.name,r.quantity,r.unit]),[
+  ['番茄',2,'个'],['香蕉',2,'根'],['西兰花',1,'颗'],['盒装牛奶',1,'盒'],['葡萄',null,'个']
+ ]);
+ const pureConflict=applyCounts(parse('{"candidates":[{"name":"苹果"},{"name":"桃子"}]}'),{candidates:[{name:'苹果',ids:[1]},{name:'桃子',ids:[1]}]},1);
+ assert.deepEqual(pureConflict[0].conflictIds,[1]);assert.deepEqual(pureConflict[0].alternatives,['桃子']);
 });
 
 test('counting is server-side, names come from GLM and the token is not exposed',async()=>{
