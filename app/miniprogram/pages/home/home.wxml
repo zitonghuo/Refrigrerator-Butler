@@ -5,9 +5,23 @@
     <button class="icon-circle-btn" hover-class="tap-hover" bindtap="add" aria-label="手动添加">＋</button>
   </view>
 
+  <view wx:if="{{pendingOp}}" class="pending-bar">
+    <view class="pending-bar-title">有一笔操作待确认：{{pendingOp.label}}{{pendingOp.timeText ? '（' + pendingOp.timeText + '）' : ''}}</view>
+    <view class="pending-bar-sub">上次提交因网络中断未收到结果，将沿用原操作编号重试，避免重复修改。</view>
+    <view class="pending-bar-actions">
+      <button hover-class="tap-hover" bindtap="resumePending" disabled="{{busy || loading}}" loading="{{busy}}">重试核对</button>
+      <button class="secondary" hover-class="tap-hover" bindtap="discardPending" disabled="{{busy || loading}}">放弃</button>
+    </view>
+  </view>
+
+  <view wx:if="{{offlineLabel}}" class="offline-bar">
+    <text class="num">{{offlineLabel}} · 仅可离线浏览</text>
+    <button class="text-button" bindtap="forceRefresh" disabled="{{loading || busy}}">重试</button>
+  </view>
+
   <view wx:if="{{error}}" class="error">{{error}}</view>
   <view wx:if="{{loading && !items.length}}" class="detail">正在同步…</view>
-  <button wx:if="{{error}}" class="secondary btn-tight" bindtap="refresh">重新同步</button>
+  <button wx:if="{{error}}" class="secondary btn-tight" bindtap="forceRefresh">重新同步</button>
 
   <view class="seg-track" wx:if="{{zones.length}}">
     <button wx:for="{{zones}}" wx:key="name" class="{{filter===item.name?'active':''}}" data-name="{{item.name}}" bindtap="filter">{{item.name}} {{item.count}}</button>
@@ -145,5 +159,13 @@
     </checkbox-group>
 
     <button style="margin:0" hover-class="tap-hover" bindtap="confirmConsume" loading="{{busy}}" disabled="{{busy || !consumeQty || !!consumeError}}">确认消耗</button>
+  </view>
+</view>
+
+<view wx:if="{{undoBar && !consumeTarget}}" class="undo-toast">
+  <text class="undo-toast-text">{{undoBar.label}}</text>
+  <view class="undo-toast-actions">
+    <button class="undo-btn" hover-class="tap-hover" bindtap="undoLast" disabled="{{busy}}">撤销</button>
+    <button class="undo-close" bindtap="dismissUndo" disabled="{{busy}}">×</button>
   </view>
 </view>

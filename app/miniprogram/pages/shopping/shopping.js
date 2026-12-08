@@ -1,19 +1,51 @@
 const api = require('../../utils/api');
-const { suggestedUnit } = require('../../utils/food-units');
+const { suggestedUnit, formatClock } = require('../../utils/food-units');
 const getUnit = name => (typeof suggestedUnit === 'function' ? suggestedUnit(name) : '个');
+const getClock = ts => (typeof formatClock === 'function' ? formatClock(ts) : '');
 
 Page({
-  data: { loading: false, busy: false, error: '', name: '', items: [], todoItems: [], doneItems: [], pending: 0 },
-  onShow() { this.refresh(); },
-  onPullDownRefresh() { this.refresh(); },
-  async fetch() {
-    const s = await api.call('snapshot');
+  data: { loading: false, busy: false, error: '', offlineLabel: '', name: '', items: [], todoItems: [], doneItems: [], pending: 0 },
+  onShow() {
+    this.hydrateFromCache();
+    this.refresh();
+  },
+  onPullDownRefresh() { this.refresh({ force: true }); },
+  applySnapshot(s, offlineAt = 0) {
     const items = s.shopping || [];
     const todoItems = items.filter(i => !i.done);
     const doneItems = items.filter(i => i.done);
-    this.setData({ items, todoItems, doneItems, pending: todoItems.length });
+    const ts = offlineAt ? getClock(offlineAt) : '';
+    this.setData({
+      items,
+      todoItems,
+      doneItems,
+      pending: todoItems.length,
+      offlineLabel: offlineAt ? ('离线缓存' + (ts ? ' · 更新于 ' + ts : '')) : '',
+    });
   },
-  refresh() { return api.load(this, () => this.fetch()); },
+  hydrateFromCache() {
+    if (this.data.items.length || typeof api.readCachedSnapshot !== 'function') return;
+    const cached = api.readCachedSnapshot();
+    if (cached && cached.data) this.applySnapshot(cached.data, 0);
+  },
+  async fetch(options = {}) {
+    const s = typeof api.fetchSnapshot === 'function'
+      ? await api.fetchSnapshot(options)
+      : await api.call('snapshot');
+    this.applySnapshot(s, 0);
+  },
+  refresh(options = {}) {
+    return api.load(this, () => this.fetch(options), true, {
+      force: Boolean(options && options.force),
+      onOffline: () => {
+        const cached = typeof api.readCachedSnapshot === 'function' ? api.readCachedSnapshot() : null;
+        if (!cached || !cached.data) return false;
+        this.applySnapshot(cached.data, cached.savedAt || Date.now());
+        return true;
+      },
+    });
+  },
+  forceRefresh() { return this.refresh({ force: true }); },
   input(e) { this.setData({ name: e.detail.value, error: '' }); },
   add() {
     const text = (this.data.name || '').trim();

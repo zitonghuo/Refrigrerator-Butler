@@ -75,10 +75,11 @@ function fields(data) {
   return { name: text(data.name), unit: text(data.unit, 12), location: data.location, expiry: date(data.expiry), source: data.source };
 }
 const publicUser = user => ({ id: user.id, name: user.name, homeId: user.homeId, policyVersion: user.policyVersion });const publicHome = (home, uid) => ({ id: home.id, name: home.name, ownerId: home.ownerId, members: home.members, isOwner: home.ownerId === uid, invite: home.ownerId === uid ? home.invite : '', inviteExpires: home.ownerId === uid ? home.inviteExpires : 0 });
+const beijingDay = now => new Date(now + 8 * 3600000).toISOString().slice(0, 10);
 function snapshot(home, user, now) {
   return { user: publicUser(user), home: publicHome(home, user.id),
     items: home.items.filter(item => item.quantity > 0).map(item => ({ ...item, band: band(item.expiry, now) })),
-    shopping: home.shopping, events: home.events, revision: home.revision };
+    shopping: home.shopping, events: home.events, revision: home.revision, day: beijingDay(now) };
 }
 exports.POLICY = POLICY;
 exports.ACTIONS = ACTIONS;
@@ -128,7 +129,18 @@ exports.createService = (store, options = {}) => {
           const needHome = () => check(home, 'NO_HOME', '请先创建或加入家庭');
           switch (action) {
             case 'session': return { user: publicUser(user), home: home ? publicHome(home, uid) : null };
-            case 'snapshot': needHome(); return snapshot(home, user, now);
+            case 'snapshot': {
+              needHome();
+              const day = beijingDay(now);
+              if (
+                Number.isInteger(data.sinceRevision) &&
+                data.sinceRevision === home.revision &&
+                (!data.sinceDay || data.sinceDay === day)
+              ) {
+                return { unchanged: true, revision: home.revision, day, user: publicUser(user), home: publicHome(home, uid) };
+              }
+              return snapshot(home, user, now);
+            }
             case 'item.get': {
               needHome();
               const item = home.items.find(i => i.id === data.id);

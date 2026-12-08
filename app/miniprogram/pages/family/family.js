@@ -1,7 +1,21 @@
-const api=require('../../utils/api');
-Page({media(){wx.navigateTo({url:'/pages/media/media'})},data:{loading:false,busy:false,error:'',home:null,user:null,expiry:''},onShow(){this.refresh()},onPullDownRefresh(){this.refresh()},
- async fetch(){const s=await api.call('session');api.session(s);const home=s.home?{...s.home,members:(s.home.members||[]).map(m=>({...m,initial:((m.name||'家').trim().slice(0,1)||'家')}))}:null;this.setData({home,user:s.user,expiry:s.home&&s.home.inviteExpires?new Date(s.home.inviteExpires).toLocaleString():''})},
- refresh(){return api.load(this,()=>this.fetch())},
+const api = require('../../utils/api');
+const { formatTime } = require('../../utils/food-units');
+const getTime = ts => (typeof formatTime === 'function' ? formatTime(ts) : '');
+
+Page({
+  media() { wx.navigateTo({ url: '/pages/media/media' }); },
+  data: { loading: false, busy: false, error: '', home: null, user: null, expiry: '' },
+  onShow() { this.refresh(); },
+  onPullDownRefresh() { this.refresh({ force: true }); },
+  async fetch() {
+    const s = await api.call('session');
+    api.session(s);
+    const home = s.home
+      ? { ...s.home, members: (s.home.members || []).map(m => ({ ...m, initial: ((m.name || '家').trim().slice(0, 1) || '家') })) }
+      : null;
+    this.setData({ home, user: s.user, expiry: s.home && s.home.inviteExpires ? getTime(s.home.inviteExpires) : '' });
+  },
+  refresh(options = {}) { return api.load(this, () => this.fetch(), true, options); },
  copy(){wx.setClipboardData({data:this.data.home.invite})},history(){wx.navigateTo({url:'/pages/history/history'})},aliases(){wx.navigateTo({url:'/pages/aliases/aliases'})},
  confirm(action,data,title,content,exit=false){wx.showModal({title,content,success:r=>{if(r.confirm)api.run(this,async()=>{await api.write(action,data);if(exit){wx.removeStorageSync('add-draft-v2');wx.removeStorageSync('reconcile-draft-v1');wx.reLaunch({url:'/pages/onboarding/onboarding'})}else await this.fetch()})}})},
  rotate(){this.confirm('home.rotate',{},'更换邀请码','旧邀请码将立即失效，新邀请码有效期为 7 天。')},

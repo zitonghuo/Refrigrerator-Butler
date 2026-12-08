@@ -1,4 +1,6 @@
 const api = require('../../utils/api');
+const { formatClock } = require('../../utils/food-units');
+const getClock = ts => (typeof formatClock === 'function' ? formatClock(ts) : '');
 
 const BAND_RANK = { expired: 0, urgent: 1, soon: 2, week: 3, fresh: 4, unknown: 5 };
 const SORT_KEYS = ['expiry', 'recent', 'name'];
@@ -49,6 +51,9 @@ Page({
     urgent: 0,
     expired: 0,
     pending: 0,
+    offlineLabel: '',
+    pendingOp: null,
+    undoBar: null,
     consumeTarget: null,
     consumeQty: '',
     consumeHalf: '',
@@ -64,10 +69,124 @@ Page({
   reports() { wx.navigateTo({ url: '/pages/reports/reports' }); },
   reminders() { wx.navigateTo({ url: '/pages/reminders/reminders' }); },
   tapShopping() { wx.switchTab({ url: '/pages/shopping/shopping' }); },
-  onShow() { this.refresh(); },
-  onPullDownRefresh() { this.refresh(); },
-  async fetch() {
-    const s = await api.call('snapshot');
+  onShow() {
+    this.syncPending();
+    this.syncUndo();
+    this.hydrateFromCache();
+    this.refresh();
+  },
+  onHide() { this.stopUndoTimer(); },
+  onUnload() { this.stopUndoTimer(); },
+  onPullDownRefresh() { this.refresh({ force: true }); },
+  stopUndoTimer() {
+    if (this._undoTimer && typeof clearTimeout === 'function') {
+      clearTimeout(this._undoTimer);
+      this._undoTimer = null;
+    }
+  },
+  syncPending() {
+    const info = typeof api.pendingInfo === 'function' ? api.pendingInfo() : null;
+    if (!info) {
+      if (this.data.pendingOp) this.setData({ pendingOp: null });
+      return;
+    }
+    const timeText = info.createdAt ? getClock(info.createdAt) : '';
+    this.setData({ pendingOp: { ...info, timeText } });
+  },
+  syncUndo() {
+    const rec = typeof api.peekUndo === 'function' ? api.peekUndo() : null;
+    this.stopUndoTimer();
+    if (!rec) {
+      if (this.data.undoBar) this.setData({ undoBar: null });
+      return;
+    }
+    this.setData({ undoBar: { label: rec.label || '操作已完成' } });
+    const left = Math.max(200, (rec.expiresAt || 0) - Date.now());
+    if (typeof setTimeout === 'function') {
+      this._undoTimer = setTimeout(() => {
+        if (typeof api.clearUndo === 'function') api.clearUndo();
+        this.setData({ undoBar: null });
+        this._undoTimer = null;
+      }, left);
+    }
+  },
+  showUndo(entry) {
+    if (typeof api.setUndo !== 'function') return;
+    api.setUndo(entry);
+    this.syncUndo();
+  },
+  dismissUndo() {
+    this.stopUndoTimer();
+    if (typeof api.clearUndo === 'function') api.clearUndo();
+    this.setData({ undoBar: null });
+  },
+  undoLast() {
+    const rec = typeof api.peekUndo === 'function' ? api.peekUndo() : null;
+    if (!rec || typeof api.performUndo !== 'function') {
+      this.dismissUndo();
+      return;
+    }
+    return api.run(this, async () => {
+      try {
+        await api.performUndo(rec);
+        this.stopUndoTimer();
+        this.setData({ undoBar: null });
+        await this.fetch({ force: true });
+        wx.showToast({ title: '已撤销操作', icon: 'none' });
+      } catch (err) {
+        this.syncPending();
+        if (err && (err.code === 'CONFLICT' || err.code === 'NOT_FOUND')) {
+          this.stopUndoTimer();
+          this.setData({ undoBar: null });
+          await this.fetch({ force: true });
+          wx.showToast({ title: '期间已有家人修改该食材，无法自动撤销', icon: 'none' });
+          return;
+        }
+        throw err;
+      }
+    });
+  },
+  resumePending() {
+    if (typeof api.resume !== 'function') return;
+    return api.run(this, async () => {
+      try {
+        const action = await api.resume();
+        this.syncPending();
+        if (action === 'account.delete') {
+          api.clearLocal();
+          wx.reLaunch({ url: '/pages/login/login' });
+          return;
+        }
+        if (action === 'home.leave') {
+          wx.reLaunch({ url: '/pages/onboarding/onboarding' });
+          return;
+        }
+        await this.fetch({ force: true });
+        wx.showToast({ title: '已核对并同步', icon: 'none' });
+      } catch (err) {
+        this.syncPending();
+        throw err;
+      }
+    });
+  },
+  discardPending() {
+    if (typeof api.discardPending !== 'function') return;
+    const op = this.data.pendingOp;
+    wx.showModal({
+      title: '放弃未确认操作',
+      content: '将清除本地挂起的「' + (op ? op.label : '操作') + '」记录。如果云端此前已收到并生效，刷新后会直接显示最新数据。',
+      confirmText: '确认放弃',
+      confirmColor: '#FF3B30',
+      success: r => {
+        if (!r.confirm) return;
+        api.discardPending();
+        this.setData({ pendingOp: null, error: '' });
+        wx.showToast({ title: '已清除挂起记录', icon: 'none' });
+        this.refresh({ force: true });
+      },
+    });
+  },
+  applySnapshot(s, offlineAt = 0) {
     const items = (s.items || []).map(row => {
       const dec = api.decorate(row);
       const em = expiryMeta(dec);
@@ -77,9 +196,11 @@ Page({
         expiryTone: em.tone,
       };
     });
+    const ts = offlineAt ? getClock(offlineAt) : '';
     this.setData({
       home: s.home,
       items,
+      offlineLabel: offlineAt ? ('离线缓存' + (ts ? ' · 更新于 ' + ts : '')) : '',
       zones: ['全部', '冷藏', '冷冻', '常温'].map(name => ({
         name,
         count: items.filter(i => name === '全部' || i.location === name).length,
@@ -90,8 +211,32 @@ Page({
     });
     this.filterItems();
   },
-  refresh() {
-    return api.load(this, () => this.fetch());
+  hydrateFromCache() {
+    if (this.data.items.length || typeof api.readCachedSnapshot !== 'function') return;
+    const cached = api.readCachedSnapshot();
+    if (cached && cached.data) this.applySnapshot(cached.data, 0);
+  },
+  async fetch(options = {}) {
+    const s = typeof api.fetchSnapshot === 'function'
+      ? await api.fetchSnapshot(options)
+      : await api.call('snapshot');
+    this.applySnapshot(s, 0);
+    this.syncPending();
+  },
+  refresh(options = {}) {
+    return api.load(this, () => this.fetch(options), true, {
+      force: Boolean(options && options.force),
+      onOffline: () => {
+        const cached = typeof api.readCachedSnapshot === 'function' ? api.readCachedSnapshot() : null;
+        if (!cached || !cached.data) return false;
+        this.applySnapshot(cached.data, cached.savedAt || Date.now());
+        this.syncPending();
+        return true;
+      },
+    });
+  },
+  forceRefresh() {
+    return this.refresh({ force: true });
   },
   filterItems() {
     const q = (this.data.query || '').trim().toLowerCase();
@@ -144,7 +289,16 @@ Page({
     const qty = Number(item.quantity);
     const half = qty > 0 ? Math.round((qty / 2) * 100) / 100 : 0;
     this.setData({
-      consumeTarget: { id: item.id, name: item.name, quantity: item.quantity, unit: item.unit, version: item.version },
+      consumeTarget: {
+        id: item.id,
+        name: item.name,
+        quantity: item.quantity,
+        unit: item.unit,
+        location: item.location || '冷藏',
+        expiry: item.expiry || '',
+        source: item.source || 'manual',
+        version: item.version,
+      },
       consumeQty: '',
       consumeHalf: half > 0 && half < qty ? String(half) : '',
       consumeError: '',
@@ -214,7 +368,16 @@ Page({
           }
           const qty = Number(fresh.quantity);
           const half = qty > 0 ? Math.round((qty / 2) * 100) / 100 : 0;
-          const nextTarget = { id: fresh.id, name: fresh.name, quantity: fresh.quantity, unit: fresh.unit, version: fresh.version };
+          const nextTarget = {
+            id: fresh.id,
+            name: fresh.name,
+            quantity: fresh.quantity,
+            unit: fresh.unit,
+            location: fresh.location || target.location || '冷藏',
+            expiry: fresh.expiry || '',
+            source: fresh.source || target.source || 'manual',
+            version: fresh.version,
+          };
           const over = amount > qty ? '不能超过当前库存 ' + fresh.quantity + ' ' + fresh.unit : '';
           const willClear = !over && amount >= qty;
           this.setData({
@@ -233,6 +396,7 @@ Page({
           wx.showToast({ title: writeErr.message || '该食材已被家人移出', icon: 'none' });
           return;
         }
+        this.syncPending();
         throw writeErr;
       }
       let addedShop = false;
@@ -242,6 +406,26 @@ Page({
       }
       this.setData({ consumeTarget: null, consumeQty: '', consumeHalf: '', consumeError: '', consumeNotice: '', consumeWillClear: false, consumeAddShop: false });
       await this.fetch();
+      this.showUndo(cleared
+        ? {
+            mode: 'restore-items',
+            items: [{
+              name: target.name,
+              quantity: target.quantity,
+              unit: target.unit,
+              location: target.location || '冷藏',
+              expiry: target.expiry || '',
+              source: target.source || 'manual',
+            }],
+            label: addedShop ? '已用完「' + target.name + '」并加采购' : '已全部消耗「' + target.name + '」',
+          }
+        : {
+            mode: 'restore-partial',
+            id: target.id,
+            nextVersion: target.version + 1,
+            prevQuantity: target.quantity,
+            label: '已消耗 ' + amount + ' ' + target.unit + '「' + target.name + '」',
+          });
       wx.showToast({
         title: addedShop ? '已消耗完并加入采购' : cleared ? '已全部消耗' : '已消耗 ' + amount + ' ' + target.unit,
         icon: 'none',

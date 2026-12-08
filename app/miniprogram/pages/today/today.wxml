@@ -2,26 +2,29 @@
   <view class="eyebrow">先看日期，再安排一餐</view>
   <view class="title">今日待办</view>
   <view wx:if="{{error}}" class="error">{{error}}<button class="secondary btn-tight" bindtap="refresh">重试</button></view>
-  <view wx:if="{{loading}}" class="detail">正在整理待办…</view>
+  <view wx:if="{{loading && !groups.length}}" class="detail">正在整理待办…</view>
 
   <view class="row" style="margin:18rpx 0 10rpx">
     <button class="secondary field btn-tight" hover-class="tap-hover" bindtap="recipes">看看做什么菜</button>
     <button class="ghost-btn field btn-tight" style="background:#FFFFFF" hover-class="tap-hover" bindtap="reminders">微信到期提醒</button>
   </view>
 
-  <block wx:for="{{groups}}" wx:key="name">
+  <block wx:for="{{groups}}" wx:key="key">
     <block wx:if="{{item.items.length}}">
-      <view class="group-caption">{{item.name}}（{{item.items.length}}）</view>
+      <view class="group-caption">
+        <text>{{item.name}}（{{item.items.length}}）</text>
+        <button wx:if="{{item.key === 'expired'}}" class="text-button danger" style="font-size:22rpx" bindtap="clearExpired" disabled="{{busy || loading}}">一键清理</button>
+      </view>
       <view class="inset-group">
         <view wx:for="{{item.items}}" wx:for-item="food" wx:key="id" class="inset-row with-bar" hover-class="tap-hover" data-id="{{food.id}}" bindtap="detail">
           <view class="vbar {{food.band}}"></view>
           <view class="item-main">
             <view class="name food-name">{{food.name}}</view>
-            <view class="muted num" style="margin-top:4rpx;font-size:22rpx">{{food.location}} · {{food.expiry}}</view>
+            <view class="muted num" style="margin-top:4rpx;font-size:22rpx">{{food.location}} · {{food.quantity}} {{food.unit}} · {{food.expiry}}</view>
           </view>
-          <view class="row-right">
-            <view class="quantity" style="font-size:28rpx">{{food.quantity}} <text class="muted">{{food.unit}}</text></view>
-            <text class="muted">›</text>
+          <view class="row-right" style="gap:10rpx">
+            <button wx:if="{{item.key !== 'expired'}}" class="mini-action" hover-class="tap-hover" data-id="{{food.id}}" catchtap="openConsume" disabled="{{busy || loading}}">消耗</button>
+            <button class="mini-action danger" hover-class="tap-hover" data-id="{{food.id}}" catchtap="quickDiscard" disabled="{{busy || loading}}">丢弃</button>
           </view>
         </view>
       </view>
@@ -45,4 +48,42 @@
     <view class="detail">冰箱里的食材状态良好，也没有待采购项。</view>
   </view>
   <view class="footnote">日期提醒不代表食材安全；已过期食材不参与菜谱匹配。</view>
+</view>
+
+<view wx:if="{{sheetTarget}}" class="sheet-mask" bindtap="closeSheet">
+  <view class="sheet-card" catchtap="noop">
+    <view class="sheet-handle"></view>
+    <view class="heading">
+      <view>
+        <view class="name" style="font-size:34rpx">消耗「{{sheetTarget.name}}」</view>
+        <view class="muted num" style="margin-top:4rpx;font-size:23rpx">当前库存 {{sheetTarget.quantity}} {{sheetTarget.unit}}</view>
+      </view>
+      <button class="text-button" style="color:#6E6E73" bindtap="closeSheet" disabled="{{busy}}">取消</button>
+    </view>
+
+    <view wx:if="{{sheetNotice}}" class="notice" style="margin:14rpx 0 0;font-size:23rpx">{{sheetNotice}}</view>
+
+    <view class="sheet-input-wrap {{sheetError ? 'is-error' : ''}}">
+      <input type="digit" focus="{{true}}" cursor-spacing="180" confirm-type="done" value="{{sheetQty}}" placeholder="输入本次消耗数量" bindinput="inputSheet" bindconfirm="confirmConsume" disabled="{{busy}}"/>
+      <text class="sheet-unit">{{sheetTarget.unit}}</text>
+    </view>
+    <view wx:if="{{sheetError}}" class="submit-hint" style="text-align:left;margin:4rpx 4rpx 8rpx">{{sheetError}}</view>
+
+    <view class="date-chips" style="margin:12rpx 0 18rpx">
+      <text class="muted" style="font-size:22rpx">快捷填入：</text>
+      <button wx:if="{{sheetTarget.quantity > 1 && sheetTarget.unit !== 'g' && sheetTarget.unit !== 'mL'}}" class="date-chip" data-value="1" bindtap="fillSheet" disabled="{{busy}}">1 {{sheetTarget.unit}}</button>
+      <button wx:if="{{sheetHalf}}" class="date-chip" data-value="{{sheetHalf}}" bindtap="fillSheet" disabled="{{busy}}">一半 ({{sheetHalf}})</button>
+      <button class="date-chip" data-value="{{sheetTarget.quantity}}" bindtap="fillSheet" disabled="{{busy}}">全部 ({{sheetTarget.quantity}})</button>
+    </view>
+
+    <button style="margin:0" hover-class="tap-hover" bindtap="confirmConsume" loading="{{busy}}" disabled="{{busy || !sheetQty || !!sheetError}}">确认消耗</button>
+  </view>
+</view>
+
+<view wx:if="{{undoBar && !sheetTarget}}" class="undo-toast">
+  <text class="undo-toast-text">{{undoBar.label}}</text>
+  <view class="undo-toast-actions">
+    <button class="undo-btn" hover-class="tap-hover" bindtap="undoLast" disabled="{{busy}}">撤销</button>
+    <button class="undo-close" bindtap="dismissUndo" disabled="{{busy}}">×</button>
+  </view>
 </view>

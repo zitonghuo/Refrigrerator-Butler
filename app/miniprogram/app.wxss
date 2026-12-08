@@ -1107,3 +1107,134 @@ button { width: 100%; box-sizing: border-box; }
 .stepper button { width: 60rpx; margin: 0; }
 .search-wrap .search-clear { width: 44rpx; margin: 0; }
 .heading .icon-circle-btn { width: 68rpx; height: 68rpx; padding: 0; }
+
+/* Offline SWR status strip */
+.offline-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16rpx;
+  padding: 14rpx 22rpx;
+  margin: 0 0 16rpx;
+  background: #E9E9EE;
+  border-radius: 18rpx;
+  font-size: 23rpx;
+  color: #48484A;
+}
+.offline-bar button {
+  width: auto;
+  margin: 0;
+  padding: 4rpx 14rpx;
+  flex-shrink: 0;
+  font-size: 23rpx;
+}
+
+/* Pending unconfirmed write recovery banner */
+.pending-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 12rpx;
+  padding: 20rpx 24rpx;
+  margin: 0 0 18rpx;
+  background: #FFF8EC;
+  border: 1rpx solid #F0D29A;
+  border-radius: 22rpx;
+}
+.pending-bar-title {
+  font-size: 26rpx;
+  font-weight: 600;
+  color: #8A4B08;
+}
+.pending-bar-sub {
+  font-size: 22rpx;
+  color: #7C5826;
+  line-height: 1.45;
+}
+.pending-bar-actions {
+  display: flex;
+  align-items: center;
+  gap: 14rpx;
+}
+.pending-bar button {
+  width: auto;
+  margin: 0;
+  flex-shrink: 0;
+  font-size: 24rpx;
+  padding: 10rpx 24rpx;
+  height: auto;
+  line-height: 1.5;
+  border-radius: 999rpx;
+}
+
+/* Floating Undo pill */
+.undo-toast {
+  position: fixed;
+  left: 28rpx;
+  right: 28rpx;
+  bottom: calc(28rpx + env(safe-area-inset-bottom));
+  z-index: 35;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16rpx;
+  padding: 18rpx 22rpx 18rpx 28rpx;
+  background: rgba(28, 28, 30, 0.92);
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
+  border-radius: 999rpx;
+  box-shadow: 0 12rpx 32rpx rgba(0, 0, 0, 0.22);
+}
+.undo-toast-text {
+  flex: 1;
+  min-width: 0;
+  color: #FFFFFF;
+  font-size: 25rpx;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.undo-toast-actions {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  flex-shrink: 0;
+}
+.undo-toast button {
+  width: auto;
+  margin: 0;
+  flex-shrink: 0;
+  background: transparent;
+  padding: 6rpx 14rpx;
+  height: auto;
+  line-height: 1.4;
+  border-radius: 999rpx;
+  font-size: 25rpx;
+  font-weight: 600;
+}
+.undo-toast .undo-btn {
+  color: #5EEAD4;
+  background: rgba(94, 234, 212, 0.14);
+}
+.undo-toast .undo-close {
+  color: #AEAEB2;
+  font-weight: 400;
+  padding: 6rpx 10rpx;
+}
+
+/* Compact inline action buttons (Today page) */
+.mini-action {
+  background: rgba(14, 124, 123, 0.1);
+  color: #0E7C7B;
+  font-size: 22rpx;
+  font-weight: 600;
+  padding: 8rpx 18rpx;
+  height: auto;
+  line-height: 1.4;
+  border-radius: 999rpx;
+  border: none;
+}
+.mini-action.danger {
+  background: rgba(255, 59, 48, 0.1);
+  color: #FF3B30;
+}

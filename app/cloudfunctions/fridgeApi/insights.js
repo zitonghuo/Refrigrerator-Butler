@@ -206,7 +206,7 @@ function todoList(home, now) {
     groups[state].push({
       id: item.id, name: item.name, quantity: item.quantity, unit: item.unit,
       location: LOCATIONS.includes(item.location) ? item.location : '冷藏',
-      expiry: item.expiry, band: state
+      expiry: item.expiry, source: item.source || 'manual', version: item.version, band: state
     });
   }
   for (const list of Object.values(groups)) list.sort((a, b) => a.expiry.localeCompare(b.expiry));

@@ -2,9 +2,13 @@
   <view class="eyebrow">家庭共享清单</view>
   <view class="title">采购清单</view>
   <view class="sub num">{{pending}} 项待购买{{doneItems.length ? ' · ' + doneItems.length + ' 项已买' : ''}}</view>
+  <view wx:if="{{offlineLabel}}" class="offline-bar">
+    <text class="num">{{offlineLabel}} · 仅可离线浏览</text>
+    <button class="text-button" bindtap="forceRefresh" disabled="{{loading || busy}}">重试</button>
+  </view>
   <view wx:if="{{error}}" class="error">{{error}}</view>
   <view wx:if="{{loading && !items.length}}" class="detail">正在同步…</view>
-  <button wx:if="{{error}}" class="secondary btn-tight" bindtap="refresh">重新同步</button>
+  <button wx:if="{{error}}" class="secondary btn-tight" bindtap="forceRefresh">重新同步</button>
 
   <view class="panel" style="padding:20rpx 24rpx">
     <view class="row" style="gap:12rpx">

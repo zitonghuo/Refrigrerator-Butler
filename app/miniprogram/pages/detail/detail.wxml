@@ -114,7 +114,7 @@
         <view class="item-main">
           <view class="row" style="justify-content:flex-start;gap:12rpx">
             <text class="badge {{item.tone}}">{{item.kind}}</text>
-            <text class="name num" style="font-size:26rpx">{{item.quantity}} {{item.unit}}</text>
+            <text wx:if="{{item.kind !== '修改资料'}}" class="name num" style="font-size:26rpx">{{item.quantity}} {{item.unit}}</text>
           </view>
           <view class="muted" style="margin-top:6rpx;font-size:22rpx">{{item.actor}} · {{item.time}}</view>
         </view>
@@ -163,5 +163,13 @@
     </checkbox-group>
 
     <button style="margin:0" hover-class="tap-hover" bindtap="confirmSheet" loading="{{busy}}" disabled="{{busy || sheetQty === '' || !!sheetError}}">确认{{sheetKind}}</button>
+  </view>
+</view>
+
+<view wx:if="{{undoBar && !sheetKind && !editing}}" class="undo-toast">
+  <text class="undo-toast-text">{{undoBar.label}}</text>
+  <view class="undo-toast-actions">
+    <button class="undo-btn" hover-class="tap-hover" bindtap="undoLast" disabled="{{busy}}">撤销</button>
+    <button class="undo-close" bindtap="dismissUndo" disabled="{{busy}}">×</button>
   </view>
 </view>

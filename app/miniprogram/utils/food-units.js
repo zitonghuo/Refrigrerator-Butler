@@ -126,4 +126,47 @@ function eventTone(kind) {
   return '';
 }
 
-module.exports = { units, suggestedUnit, prepareFood, assessFood, summarizeFoods, sortFoodsForReview, addDaysIso, unitStep, stepQuantity, eventTone };
+function pad2(n) {
+  return n < 10 ? '0' + n : String(n);
+}
+
+function toTimestamp(value) {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : NaN;
+  if (typeof value === 'string' && value.trim()) return Date.parse(value);
+  return NaN;
+}
+
+// Consistent Beijing-time (UTC+8) formatting across iOS, Android, and DevTools.
+function formatTime(value, nowMs = Date.now()) {
+  const ms = toTimestamp(value);
+  if (!Number.isFinite(ms)) return '';
+  const diff = nowMs - ms;
+  if (diff >= 0 && diff < 60000) return '刚刚';
+  if (diff >= 0 && diff < 3600000) return Math.floor(diff / 60000) + ' 分钟前';
+  const offset = 8 * 3600000;
+  const target = new Date(ms + offset);
+  const now = new Date(nowMs + offset);
+  const targetDay = target.toISOString().slice(0, 10);
+  const nowDay = now.toISOString().slice(0, 10);
+  const yestDay = new Date(nowMs + offset - 86400000).toISOString().slice(0, 10);
+  const hm = pad2(target.getUTCHours()) + ':' + pad2(target.getUTCMinutes());
+  if (targetDay === nowDay) return '今天 ' + hm;
+  if (targetDay === yestDay) return '昨天 ' + hm;
+  if (target.getUTCFullYear() === now.getUTCFullYear()) {
+    return pad2(target.getUTCMonth() + 1) + '-' + pad2(target.getUTCDate()) + ' ' + hm;
+  }
+  return targetDay + ' ' + hm;
+}
+
+function formatClock(value, nowMs = Date.now()) {
+  const ms = toTimestamp(value);
+  if (!Number.isFinite(ms)) return '';
+  const offset = 8 * 3600000;
+  const target = new Date(ms + offset);
+  const now = new Date(nowMs + offset);
+  const hm = pad2(target.getUTCHours()) + ':' + pad2(target.getUTCMinutes());
+  if (target.toISOString().slice(0, 10) === now.toISOString().slice(0, 10)) return hm;
+  return pad2(target.getUTCMonth() + 1) + '-' + pad2(target.getUTCDate()) + ' ' + hm;
+}
+
+module.exports = { units, suggestedUnit, prepareFood, assessFood, summarizeFoods, sortFoodsForReview, addDaysIso, unitStep, stepQuantity, eventTone, formatTime, formatClock };

@@ -1,11 +1,12 @@
 const api = require('../../utils/api');
-const { addDaysIso, eventTone } = require('../../utils/food-units');
+const { addDaysIso, eventTone, formatTime } = require('../../utils/food-units');
 
 const sourceKeys = ['manual', 'label', 'estimate'];
 const SOURCE_LABELS = { manual: '手动填写', label: '包装标注', estimate: '自行估算' };
 const EDITABLE_FIELDS = ['name', 'unit', 'location', 'expiry', 'source'];
 const FIELD_LABELS = { name: '名称', unit: '单位', location: '存放位置', expiry: '到期日期', source: '日期来源' };
 const getTone = kind => (typeof eventTone === 'function' ? eventTone(kind) : '');
+const getTime = ts => (typeof formatTime === 'function' ? formatTime(ts) : '');
 const pickEditable = row => ({
   name: row && row.name ? row.name : '',
   unit: row && row.unit ? row.unit : '',
@@ -46,11 +47,72 @@ Page({
     sheetNotice: '',
     sheetWillClear: false,
     sheetAddShop: false,
+    undoBar: null,
   },
   media() { wx.navigateTo({ url: '/pages/media/media?itemId=' + encodeURIComponent(this.id) }); },
   onLoad(q) { this.id = q.id; },
-  onShow() { this.refresh(); },
-  onPullDownRefresh() { this.refresh(); },
+  onShow() { this.refresh(); this.syncUndo(); },
+  onHide() { this.stopUndoTimer(); },
+  onUnload() { this.stopUndoTimer(); },
+  onPullDownRefresh() { this.refresh({ force: true }); },
+  stopUndoTimer() {
+    if (this._undoTimer && typeof clearTimeout === 'function') {
+      clearTimeout(this._undoTimer);
+      this._undoTimer = null;
+    }
+  },
+  syncUndo() {
+    const rec = typeof api.peekUndo === 'function' ? api.peekUndo() : null;
+    this.stopUndoTimer();
+    if (!rec || rec.mode !== 'restore-partial' || rec.id !== this.id) {
+      if (this.data.undoBar) this.setData({ undoBar: null });
+      return;
+    }
+    this.setData({ undoBar: { label: rec.label || '操作已完成' } });
+    const left = Math.max(200, (rec.expiresAt || 0) - Date.now());
+    if (typeof setTimeout === 'function') {
+      this._undoTimer = setTimeout(() => {
+        if (typeof api.clearUndo === 'function') api.clearUndo();
+        this.setData({ undoBar: null });
+        this._undoTimer = null;
+      }, left);
+    }
+  },
+  dismissUndo() {
+    this.stopUndoTimer();
+    if (typeof api.clearUndo === 'function') api.clearUndo();
+    this.setData({ undoBar: null });
+  },
+  undoLast() {
+    const rec = typeof api.peekUndo === 'function' ? api.peekUndo() : null;
+    if (!rec || typeof api.performUndo !== 'function') {
+      this.dismissUndo();
+      return;
+    }
+    return api.run(this, async () => {
+      try {
+        await api.performUndo(rec);
+        this.stopUndoTimer();
+        this.setData({ undoBar: null });
+        await this.fetch();
+        wx.showToast({ title: '已撤销操作', icon: 'none' });
+      } catch (err) {
+        if (err && (err.code === 'CONFLICT' || err.code === 'NOT_FOUND')) {
+          this.stopUndoTimer();
+          this.setData({ undoBar: null });
+          if (err.code === 'NOT_FOUND') {
+            wx.showToast({ title: '该食材已被家人移出', icon: 'none' });
+            wx.navigateBack();
+            return;
+          }
+          await this.fetch();
+          wx.showToast({ title: '期间已有家人修改该食材，无法自动撤销', icon: 'none' });
+          return;
+        }
+        throw err;
+      }
+    });
+  },
   async fetch() {
     const s = await api.call('item.get', { id: this.id });
     const item = api.decorate(s.item);
@@ -65,11 +127,11 @@ Page({
       events: (s.events || []).map(e => ({
         ...e,
         tone: getTone(e.kind),
-        time: new Date(e.createdAt).toLocaleString(),
+        time: getTime(e.createdAt),
       })),
     });
   },
-  refresh() { return api.load(this, () => this.fetch()); },
+  refresh(options = {}) { return api.load(this, () => this.fetch(), true, options); },
   edit() {
     this.setData({
       editing: !this.data.editing,
@@ -179,9 +241,32 @@ Page({
         }
         throw writeErr;
       }
+      const cleared = Number(amount) >= Number(item.quantity);
+      if (typeof api.setUndo === 'function') {
+        api.setUndo(cleared
+          ? {
+              mode: 'restore-items',
+              items: [{
+                name: item.name,
+                quantity: item.quantity,
+                unit: item.unit,
+                location: item.location || '冷藏',
+                expiry: item.expiry || '',
+                source: item.source || 'manual',
+              }],
+              label: '已用完「' + item.name + '」',
+            }
+          : {
+              mode: 'restore-partial',
+              id: this.id,
+              nextVersion: item.version + 1,
+              prevQuantity: item.quantity,
+              label: '已消耗 ' + amount + ' ' + item.unit + '「' + item.name + '」',
+            });
+      }
       wx.showToast({ title: mode === 'all' ? '已记为用完' : '已消耗 ' + amount + ' ' + item.unit });
-      if (Number(amount) >= Number(item.quantity)) wx.navigateBack();
-      else await this.fetch();
+      if (cleared) wx.navigateBack();
+      else { await this.fetch(); this.syncUndo(); }
     });
     if (mode === 'all') {
       wx.showModal({
@@ -198,14 +283,11 @@ Page({
     const item = this.data.item;
     if (!item) return;
     return api.run(this, async () => {
-      const s = await api.call('snapshot');
-      const exists = (s.shopping || []).some(row => !row.done && row.name === item.name);
-      if (exists) {
-        wx.showToast({ title: '已在采购清单中', icon: 'none' });
-        return;
-      }
-      await api.write('shopping.add', { name: item.name });
-      wx.showToast({ title: '已加入采购清单' });
+      const res = await api.write('shopping.add', { name: item.name });
+      wx.showToast({
+        title: res && res.duplicate ? '已在采购清单中' : '已加入采购清单',
+        icon: res && res.duplicate ? 'none' : 'success',
+      });
     });
   },
   change(e) {
@@ -309,9 +391,31 @@ Page({
           : kind === '盘点'
             ? '已盘点为 ' + amount + ' ' + item.unit
             : '已' + kind + ' ' + amount + ' ' + item.unit;
+      if (typeof api.setUndo === 'function' && (kind === '消耗' || kind === '丢弃' || cleared)) {
+        api.setUndo(cleared
+          ? {
+              mode: 'restore-items',
+              items: [{
+                name: item.name,
+                quantity: item.quantity,
+                unit: item.unit,
+                location: item.location || '冷藏',
+                expiry: item.expiry || '',
+                source: item.source || 'manual',
+              }],
+              label: (kind === '丢弃' ? '已丢弃' : '已移出') + '「' + item.name + '」',
+            }
+          : {
+              mode: 'restore-partial',
+              id: this.id,
+              nextVersion: item.version + 1,
+              prevQuantity: item.quantity,
+              label: '已' + kind + ' ' + amount + ' ' + item.unit + '「' + item.name + '」',
+            });
+      }
       wx.showToast({ title: msg, icon: 'none' });
       if (cleared) wx.navigateBack();
-      else await this.fetch();
+      else { await this.fetch(); this.syncUndo(); }
     });
   },
 });

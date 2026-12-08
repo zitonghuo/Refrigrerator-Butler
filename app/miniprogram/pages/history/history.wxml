@@ -1,11 +1,15 @@
 <view class="wrap">
   <view class="eyebrow">家庭动态 · 最近 200 条</view>
   <view class="title">操作记录</view>
+  <view wx:if="{{offlineLabel}}" class="offline-bar" style="margin-top:14rpx">
+    <text class="num">{{offlineLabel}} · 仅可离线浏览</text>
+    <button class="text-button" bindtap="forceRefresh" disabled="{{loading || busy}}">重试</button>
+  </view>
   <view wx:if="{{error}}" class="error">{{error}}</view>
   <view wx:if="{{loading && !events.length}}" class="detail">正在同步…</view>
 
   <view class="seg-track" style="margin:20rpx 0 18rpx">
-    <button wx:for="{{kinds}}" wx:key="*this" class="{{filter===item?'active':''}}" data-kind="{{item}}" bindtap="setFilter">{{item}}</button>
+    <button wx:for="{{kinds}}" wx:key="*this" class="{{filter===item?'active':''}}" style="font-size:21rpx;padding:12rpx 4rpx;white-space:nowrap" data-kind="{{item}}" bindtap="setFilter">{{item}}</button>
   </view>
 
   <view wx:if="{{visible.length}}" class="inset-group">
@@ -15,7 +19,7 @@
           <view class="name food-name" style="font-size:28rpx">{{item.name}}</view>
           <text class="badge {{item.tone}}">{{item.kind}}</text>
         </view>
-        <view class="muted num" style="margin-top:6rpx;font-size:22rpx">{{item.quantity}} {{item.unit}} · {{item.actor}} · {{item.time}}</view>
+        <view class="muted num" style="margin-top:6rpx;font-size:22rpx">{{item.kind === '修改资料' ? (item.actor + ' · ' + item.time) : (item.quantity + ' ' + item.unit + ' · ' + item.actor + ' · ' + item.time)}}</view>
       </view>
     </view>
   </view>
