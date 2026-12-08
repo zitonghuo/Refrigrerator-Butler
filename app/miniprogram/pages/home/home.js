@@ -52,6 +52,7 @@ Page({
     expired: 0,
     pending: 0,
     offlineLabel: '',
+    demoMode: false,
     pendingOp: null,
     undoBar: null,
     consumeTarget: null,
@@ -70,10 +71,40 @@ Page({
   reminders() { wx.navigateTo({ url: '/pages/reminders/reminders' }); },
   tapShopping() { wx.switchTab({ url: '/pages/shopping/shopping' }); },
   onShow() {
+    this.setData({ demoMode: typeof api.isDemo === 'function' && api.isDemo() });
     this.syncPending();
     this.syncUndo();
     this.hydrateFromCache();
     this.refresh();
+  },
+  resetDemo() {
+    if (typeof api.resetDemo !== 'function' || this.data.busy) return;
+    wx.showModal({
+      title: '重置演示数据',
+      content: '将示范厨房的库存、采购清单、记录和别名恢复为初始样本？',
+      confirmText: '确认重置',
+      success: r => {
+        if (!r.confirm) return;
+        api.resetDemo();
+        this.dismissUndo();
+        this.setData({ pendingOp: null, offlineLabel: '', error: '' });
+        this.refresh({ force: true });
+        wx.showToast({ title: '已重置演示数据', icon: 'none' });
+      },
+    });
+  },
+  exitDemo() {
+    if (typeof api.exitDemo !== 'function' || this.data.busy) return;
+    wx.showModal({
+      title: '退出演示模式',
+      content: '退出后将清除本机演示数据并返回登录页。',
+      confirmText: '退出',
+      success: r => {
+        if (!r.confirm) return;
+        api.exitDemo();
+        wx.reLaunch({ url: '/pages/login/login' });
+      },
+    });
   },
   onHide() { this.stopUndoTimer(); },
   onUnload() { this.stopUndoTimer(); },

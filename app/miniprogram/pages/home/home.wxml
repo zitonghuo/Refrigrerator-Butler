@@ -5,6 +5,14 @@
     <button class="icon-circle-btn" hover-class="tap-hover" bindtap="add" aria-label="手动添加">＋</button>
   </view>
 
+  <view wx:if="{{demoMode}}" class="demo-bar">
+    <text>本地演示模式 · 仅本机数据</text>
+    <view class="demo-bar-actions">
+      <button class="text-button" bindtap="resetDemo" disabled="{{busy || loading}}">重置</button>
+      <button class="text-button danger" bindtap="exitDemo" disabled="{{busy || loading}}">退出</button>
+    </view>
+  </view>
+
   <view wx:if="{{pendingOp}}" class="pending-bar">
     <view class="pending-bar-title">有一笔操作待确认：{{pendingOp.label}}{{pendingOp.timeText ? '（' + pendingOp.timeText + '）' : ''}}</view>
     <view class="pending-bar-sub">上次提交因网络中断未收到结果，将沿用原操作编号重试，避免重复修改。</view>

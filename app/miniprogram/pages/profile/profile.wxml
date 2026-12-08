@@ -5,6 +5,15 @@
   <view wx:if="{{loading && !user}}" class="detail">正在同步…</view>
   <button wx:if="{{error}}" class="secondary btn-tight" bindtap="refresh">重新加载</button>
 
+  <view wx:if="{{demoMode}}" class="panel" style="background:#EAF6F5;border:1rpx solid rgba(14,124,123,.22)">
+    <view class="name" style="color:#0E7C7B">当前处于本地演示模式</view>
+    <view class="detail" style="color:#2B5B5A">所有数据仅保存在本机，不连接云端或外部识别 API。可随时重置为初始样本或退出登录真实账号。</view>
+    <view class="row" style="gap:14rpx;margin-top:8rpx">
+      <button class="field secondary btn-tight" style="background:#FFFFFF" bindtap="resetDemo" disabled="{{busy || loading}}">重置演示数据</button>
+      <button class="field btn-tight" bindtap="exitDemo" disabled="{{busy || loading}}">退出演示</button>
+    </view>
+  </view>
+
   <view wx:if="{{pending}}" class="panel" style="background:#FFFBF2;border:1rpx solid rgba(255,149,0,.3)">
     <view class="name">有一笔操作尚未确认{{pendingLabel ? '：' + pendingLabel : ''}}</view>
     <view class="detail">将使用原操作编号重试，避免重复提交。超过 24 小时的请求会被拒绝。</view>

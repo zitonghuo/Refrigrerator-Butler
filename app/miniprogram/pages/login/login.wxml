@@ -31,4 +31,13 @@
     <button class="btn-tight" style="margin-top:16rpx" hover-class="tap-hover" bindtap="login" loading="{{busy}}" disabled="{{busy || !configured}}">同意并使用微信登录</button>
     <view wx:if="{{!configured}}" class="notice">云服务尚未配置，暂时无法登录。</view>
   </view>
+
+  <view class="panel" style="padding:24rpx 28rpx">
+    <view class="heading" style="margin-bottom:6rpx">
+      <view class="name" style="font-size:28rpx">离线体验演示</view>
+      <text class="badge ok">无需 API</text>
+    </view>
+    <view class="detail" style="margin-bottom:16rpx">仅在本机加载示例家庭数据，可完整演示库存、图片/小票/视频识别、家庭管理、采购清单与菜谱推荐，随时可重置或退出。</view>
+    <button class="secondary btn-tight" style="margin:0" hover-class="tap-hover" bindtap="enterDemo" disabled="{{busy}}">进入本地演示模式</button>
+  </view>
 </view>

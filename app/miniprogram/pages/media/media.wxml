@@ -16,6 +16,19 @@
     </button>
   </view>
 
+  <view wx:if="{{demoMode}}" class="panel" style="padding:20rpx 24rpx;background:#EAF6F5;border:1rpx solid rgba(14,124,123,.22)">
+    <view class="heading" style="margin-bottom:8rpx">
+      <view class="name" style="font-size:26rpx;color:#0E7C7B">演示模式 · 一键示例识别</view>
+      <text class="muted" style="font-size:21rpx;color:#2B5B5A">也可自选照片/视频</text>
+    </view>
+    <view class="date-chips" style="margin:6rpx 0 0">
+      <button class="date-chip" style="background:#FFFFFF;color:#0E7C7B" data-sample="photo" bindtap="demoRecognize" disabled="{{busy}}">冰箱照识别</button>
+      <button class="date-chip" style="background:#FFFFFF;color:#0E7C7B" data-sample="single" bindtap="demoRecognize" disabled="{{busy}}">单品辨认</button>
+      <button class="date-chip" style="background:#FFFFFF;color:#0E7C7B" data-sample="receipt" bindtap="demoRecognize" disabled="{{busy}}">小票识别</button>
+      <button class="date-chip" style="background:#FFFFFF;color:#0E7C7B" data-sample="video" bindtap="demoRecognize" disabled="{{busy}}">视频扫拍</button>
+    </view>
+  </view>
+
   <view wx:if="{{!local && !videoFrames.length && !foods}}" class="panel" style="padding:22rpx 26rpx">
     <view class="detail" style="margin:0">{{cloudEnabled ? '家庭成员可查看已上传附件（保留 30 天）。识别结果需人工核对，不会自动判断食材是否安全。' : '当前为本机临时预览，点击识别并同意后才会发送处理；退出页面后不保留原图。'}}</view>
   </view>

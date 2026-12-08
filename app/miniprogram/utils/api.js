@@ -1,4 +1,6 @@
 const config = require('../config');
+const demoMod = require('./demo');
+const demo = demoMod && typeof demoMod.handle === 'function' ? demoMod : null;
 const labels = { expired: '已过期', urgent: '今天到期', soon: '3 天内', week: '7 天内', fresh: '7 天以上', unknown: '日期待补' };
 const SESSION_TTL_MS = 60000;
 const UNDO_TTL_MS = 8000;
@@ -42,6 +44,7 @@ function todayKey(nowMs = Date.now()) {
   return new Date(nowMs + 8 * 3600000).toISOString().slice(0, 10);
 }
 async function call(action, data = {}, key) {
+  if (demo && demo.isEnabled()) return demo.handle(action, data, key);
   if (!config.cloudEnv) throw fail('NOT_CONFIGURED', '云服务尚未部署，请开发者先配置云环境。');
   let response;
   try {
@@ -252,6 +255,32 @@ async function performUndo(record) {
   }
 }
 
+function isDemo() {
+  return Boolean(demo && demo.isEnabled());
+}
+function enterDemo(reset = false) {
+  if (!demo) throw fail('NOT_CONFIGURED', '本地演示模块不可用。');
+  wx.setStorageSync('consent-v2', config.policyVersion);
+  const auth = demo.enable(reset);
+  wx.removeStorageSync(SNAPSHOT_PREFIX + demo.DEMO_UID);
+  wx.removeStorageSync('pending-v2-' + demo.DEMO_UID);
+  wx.removeStorageSync('add-draft-v2');
+  wx.removeStorageSync('reconcile-draft-v1');
+  session(auth);
+  clearUndo();
+  return auth;
+}
+function resetDemo() {
+  return enterDemo(true);
+}
+function exitDemo() {
+  clearLocal();
+  if (demo) demo.disable();
+}
+function demoSample(kind) {
+  return demo && typeof demo.getVisionSample === 'function' ? demo.getVisionSample(kind) : null;
+}
+
 function clearLocal() {
   const auth = current();
   const uid = auth ? auth.user.id : wx.getStorageSync('last-user-v2');
@@ -259,6 +288,7 @@ function clearLocal() {
     wx.removeStorageSync('pending-v2-' + uid);
     wx.removeStorageSync(SNAPSHOT_PREFIX + uid);
   }
+  if (demo && demo.isEnabled()) demo.disable();
   wx.removeStorageSync('last-user-v2');
   wx.removeStorageSync('consent-v2');
   wx.removeStorageSync('add-draft-v2');
@@ -328,6 +358,7 @@ module.exports = {
   session, invalidateSession, current, clearLocal, ensure,
   readCachedSnapshot, writeCachedSnapshot, fetchSnapshot,
   setUndo, peekUndo, clearUndo, performUndo,
+  isDemo, enterDemo, resetDemo, exitDemo, demoSample,
   decorate, message, load, run,
   SESSION_TTL_MS, UNDO_TTL_MS,
 };

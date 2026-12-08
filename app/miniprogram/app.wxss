@@ -1238,3 +1238,31 @@ button { width: 100%; box-sizing: border-box; }
   background: rgba(255, 59, 48, 0.1);
   color: #FF3B30;
 }
+
+/* Local offline demo mode indicator strip */
+.demo-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12rpx;
+  padding: 12rpx 22rpx;
+  margin: 0 0 16rpx;
+  background: #EAF6F5;
+  border: 1rpx solid rgba(14, 124, 123, 0.22);
+  border-radius: 18rpx;
+  font-size: 22rpx;
+  color: #0E7C7B;
+}
+.demo-bar-actions {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  flex-shrink: 0;
+}
+.demo-bar button {
+  width: auto;
+  margin: 0;
+  padding: 2rpx 8rpx;
+  flex-shrink: 0;
+  font-size: 22rpx;
+}

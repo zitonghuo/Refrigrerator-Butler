@@ -13,6 +13,7 @@ Page({
     home: null,
     pending: false,
     pendingLabel: '',
+    demoMode: false,
     email: config.contactEmail,
     exportData: null,
     showExport: false,
@@ -36,9 +37,38 @@ Page({
         user: s.user,
         name: s.user.name,
         home: s.home,
+        demoMode: typeof api.isDemo === 'function' && api.isDemo(),
         ...this.pendingState(),
       });
     }, false, options);
+  },
+  resetDemo() {
+    if (typeof api.resetDemo !== 'function' || this.data.busy) return;
+    wx.showModal({
+      title: '重置演示数据',
+      content: '恢复初始示例家庭、库存、采购清单与操作记录？',
+      confirmText: '确认重置',
+      success: r => {
+        if (!r.confirm) return;
+        api.resetDemo();
+        this.setData({ exportData: null, showExport: false, error: '' });
+        this.refresh({ force: true });
+        wx.showToast({ title: '已重置演示数据', icon: 'none' });
+      },
+    });
+  },
+  exitDemo() {
+    if (typeof api.exitDemo !== 'function' || this.data.busy) return;
+    wx.showModal({
+      title: '退出演示模式',
+      content: '清除本机演示数据并返回登录页？',
+      confirmText: '退出',
+      success: r => {
+        if (!r.confirm) return;
+        api.exitDemo();
+        wx.reLaunch({ url: '/pages/login/login' });
+      },
+    });
   },
   input(e) { this.setData({ name: e.detail.value }); },
   save() {

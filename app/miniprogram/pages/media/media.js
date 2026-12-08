@@ -6,7 +6,7 @@ const parseLabel = require('../../utils/label-parser');
 
 const invoke = (method, options) => new Promise((resolve, reject) => wx[method]({ ...options, success: resolve, fail: reject }));
 Page({
-  data: { units, locations: ['冷藏','冷冻','常温'], dayPresets: [3, 7, 14, 30], cloudEnabled: config.mediaCloudEnabled === true, loading: false, busy: false, error: '', items: [], local: null, selected: '', preview: null, suggestion: null, foods: null, foodSummary: emptyFoodSummary(), attentionOnly: false, confirmed: false, itemId: '', status: '', videoFrames: [], videoSource: '', videoDecodeError: '', videoProgress: '' },
+  data: { units, locations: ['冷藏','冷冻','常温'], dayPresets: [3, 7, 14, 30], cloudEnabled: config.mediaCloudEnabled === true, demoMode: false, loading: false, busy: false, error: '', items: [], local: null, selected: '', preview: null, suggestion: null, foods: null, foodSummary: emptyFoodSummary(), attentionOnly: false, confirmed: false, itemId: '', status: '', videoFrames: [], videoSource: '', videoDecodeError: '', videoProgress: '' },
   setFoods(list, extra = {}, sort = false) {
     if (list == null) {
       this.setData({ foods: null, foodSummary: emptyFoodSummary(), attentionOnly: false, ...extra });
@@ -67,7 +67,36 @@ Page({
     this.setFoods(list, { confirmed: false, error: '' });
   },
   onLoad(query) { this.setData({ itemId: query.itemId || '' }); },
-  onShow() { this.refresh(); },
+  onShow() {
+    this.setData({ demoMode: typeof api.isDemo === 'function' && api.isDemo() });
+    this.refresh();
+  },
+  demoRecognize(e) {
+    if (this.data.busy || typeof api.demoSample !== 'function') return;
+    const kind = e.currentTarget.dataset.sample || 'photo';
+    const sample = api.demoSample(kind);
+    if (!sample) return;
+    const foods = (sample.candidates || []).map(prepareFood);
+    const desc = kind === 'video'
+      ? '演示模式 · 已模拟综合 ' + (sample.frames || 3) + ' 帧扫拍视频去重计数，共识别 ' + foods.length + ' 项食材。'
+      : kind === 'receipt'
+        ? '演示模式 · 已模拟解析购物小票明细，共提取 ' + foods.length + ' 项食材。'
+        : kind === 'single'
+          ? '演示模式 · 已模拟辨认单个食材主体并给出备选名称。'
+          : '演示模式 · 已模拟冰箱整图识别与编号计数，共找到 ' + foods.length + ' 项食材。';
+    this.setFoods(foods, {
+      local: null,
+      videoFrames: [],
+      videoSource: '',
+      videoDecodeError: '',
+      suggestion: null,
+      selected: '',
+      confirmed: false,
+      error: '',
+      attentionOnly: false,
+      status: desc + ' 可直接核对、加入库存或发起盘点对账。',
+    }, true);
+  },
   onHide() { this.setData({ preview: null }); },
   onPullDownRefresh() { this.refresh(); },
   refresh() {
