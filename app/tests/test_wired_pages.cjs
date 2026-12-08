@@ -368,6 +368,27 @@ test('tabBar icons exist as valid PNGs and stepper/date/event helpers work', () 
     }
   }
   assert.ok(fs.existsSync(path.resolve(__dirname, '../miniprogram/images/brand-fridge.png')));
+  for (const ico of ['ico-camera-white.png', 'ico-reconcile.png', 'ico-todo.png', 'ico-recipes.png', 'ico-reports.png', 'ico-bell.png', 'ico-search.png', 'ico-tag.png', 'ico-clock.png']) {
+    const p = path.resolve(__dirname, '../miniprogram/images', ico);
+    assert.ok(fs.existsSync(p), `Missing ${ico}`);
+    assert.equal(fs.readFileSync(p).subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
+  }
+
+  // Verify media defaults ready rows to collapsed single-line summaries while keeping attention rows expanded
+  const m = loadPage('pages/media/media.js');
+  m.page.setFoods([
+    { name: '苹果', quantity: 3, unit: '个', location: '冷藏', expiry: '2026-12-20', source: 'label' },
+    { name: '牛肉', quantity: null, unit: 'g', location: '冷藏', expiry: '', source: 'manual' },
+  ], {}, true);
+  assert.equal(m.page.data.foods[0].name, '牛肉');
+  assert.equal(m.page.data.foods[0]._expanded, true);
+  assert.equal(m.page.data.foods[1].name, '苹果');
+  assert.equal(m.page.data.foods[1]._expanded, false);
+  m.page.toggleFoodExpand({ currentTarget: { dataset: { index: 1 } } });
+  assert.equal(m.page.data.foods[1]._expanded, true);
+  m.page.collapseReadyFoods();
+  assert.equal(m.page.data.foods[1]._expanded, false);
+  assert.equal(m.page.data.foods[0]._expanded, true);
 
   const { stepQuantity, addDaysIso, eventTone } = foodUnits;
   assert.equal(stepQuantity('', 1, 1), '1');
@@ -378,11 +399,11 @@ test('tabBar icons exist as valid PNGs and stepper/date/event helpers work', () 
   assert.equal(eventTone('丢弃'), 'missing');
 });
 
-test('home sorts expiring-first, supports quick consume -1, detail quick chips, shopping-to-add and history filter', async () => {
+test('home sorts expiring-first, supports custom consume sheet, detail quick chips, shopping-to-add and history filter', async () => {
   let switched = '';
   const homeItems = [
-    { id: '1', name: '苹果', quantity: 3, unit: '个', location: '冷藏', band: 'fresh', expiry: '2026-12-25', version: 2, createdAt: 100 },
-    { id: '2', name: '菠菜', quantity: 1, unit: '把', location: '冷藏', band: 'urgent', expiry: '2026-12-08', version: 1, createdAt: 200 },
+    { id: '1', name: '苹果', quantity: 10, unit: '个', location: '冷藏', band: 'fresh', expiry: '2026-12-25', version: 2, createdAt: 100 },
+    { id: '2', name: '牛肉', quantity: 500, unit: 'g', location: '冷藏', band: 'urgent', expiry: '2026-12-08', version: 1, createdAt: 200 },
     { id: '3', name: '牛奶', quantity: 2, unit: '盒', location: '冷藏', band: 'expired', expiry: '2026-12-01', version: 4, createdAt: 50 },
   ];
   const h = loadPage('pages/home/home.js', {
@@ -398,12 +419,26 @@ test('home sorts expiring-first, supports quick consume -1, detail quick chips, 
   h.page.setSort({ currentTarget: { dataset: { sort: 'recent' } } });
   assert.deepEqual(h.page.data.visible.map(i => i.id), ['2', '1', '3']);
 
-  await h.page.quickConsume({ currentTarget: { dataset: { id: '1' } } });
-  assert.deepEqual(h.writes[0], { action: 'item.change', data: { id: '1', version: 2, kind: '消耗', quantity: 1 } });
-
+  // Open custom consume sheet for 500g beef, reject over-stock input, then submit 220g
   h.page.quickConsume({ currentTarget: { dataset: { id: '2' } } });
-  await h.flush();
-  assert.deepEqual(h.writes[1], { action: 'item.change', data: { id: '2', version: 1, kind: '消耗', quantity: 1 } });
+  assert.equal(h.page.data.consumeTarget.name, '牛肉');
+  assert.equal(h.page.data.consumeHalf, '250');
+  h.page.inputConsume({ detail: { value: '600' } });
+  assert.match(h.page.data.consumeError, /不能超过当前库存/);
+  h.page.confirmConsume();
+  assert.equal(h.writes.length, 0);
+
+  h.page.inputConsume({ detail: { value: '220' } });
+  assert.equal(h.page.data.consumeError, '');
+  await h.page.confirmConsume();
+  assert.deepEqual(h.writes[0], { action: 'item.change', data: { id: '2', version: 1, kind: '消耗', quantity: 220 } });
+  assert.equal(h.page.data.consumeTarget, null);
+
+  // Quick-fill "all" and confirm
+  h.page.quickConsume({ currentTarget: { dataset: { id: '1' } } });
+  h.page.fillConsume({ currentTarget: { dataset: { value: '10' } } });
+  await h.page.confirmConsume();
+  assert.deepEqual(h.writes[1], { action: 'item.change', data: { id: '1', version: 2, kind: '消耗', quantity: 10 } });
 
   h.page.tapShopping();
   assert.equal(switched, '/pages/shopping/shopping');
@@ -443,4 +478,104 @@ test('home sorts expiring-first, supports quick consume -1, detail quick chips, 
   hi.page.setFilter({ currentTarget: { dataset: { kind: '丢弃' } } });
   assert.equal(hi.page.data.visible.length, 1);
   assert.equal(hi.page.data.visible[0].tone, 'missing');
+});
+
+test('unit-aware stepper, home/detail consume-to-shopping, detail stay-on-partial, clearDone, clearDraft, recipe memory and reconcile collapse', async () => {
+  const { unitStep, stepQuantity } = foodUnits;
+  assert.equal(unitStep('g'), 50);
+  assert.equal(unitStep('mL'), 50);
+  assert.equal(unitStep('kg'), 0.5);
+  assert.equal(unitStep('斤'), 0.5);
+  assert.equal(unitStep('个'), 1);
+  assert.equal(stepQuantity('', 1, 1, 'g'), '50');
+  assert.equal(stepQuantity('500', -1, 1, 'g'), '450');
+  assert.equal(stepQuantity('1', -1, 1, 'kg'), '0.5');
+  assert.equal(stepQuantity('0.5', -1, 0, 'kg'), '0');
+
+  // Home full consume + auto add to shopping list
+  const h = loadPage('pages/home/home.js', {
+    onCall: () => ({ home: { name: '测试家' }, items: [{ id: '1', name: '鲜牛奶', quantity: 2, unit: '盒', location: '冷藏', band: 'fresh', version: 3 }], shopping: [] }),
+  });
+  await h.page.refresh();
+  h.page.quickConsume({ currentTarget: { dataset: { id: '1' } } });
+  h.page.inputConsume({ detail: { value: '1' } });
+  assert.equal(h.page.data.consumeWillClear, false);
+  h.page.fillConsume({ currentTarget: { dataset: { value: '2' } } });
+  assert.equal(h.page.data.consumeWillClear, true);
+  h.page.toggleConsumeShop({ detail: { value: ['add'] } });
+  await h.page.confirmConsume();
+  assert.deepEqual(h.writes.map(w => w.action), ['item.change', 'shopping.add']);
+  assert.equal(h.writes[1].data.name, '鲜牛奶');
+
+  // Detail numeric sheet: partial consume stays on page; zero navigateBack + optional shopping add
+  const d = loadPage('pages/detail/detail.js', {
+    onCall: action => action === 'snapshot'
+      ? { shopping: [] }
+      : { item: { id: 'd1', name: '牛肉', quantity: 500, unit: 'g', location: '冷藏', expiry: '', source: 'manual', version: 2 }, events: [] },
+  });
+  d.page.onLoad({ id: 'd1' });
+  await d.page.refresh();
+  d.page.change({ currentTarget: { dataset: { kind: '消耗' } } });
+  d.page.inputSheet({ detail: { value: '600' } });
+  assert.match(d.page.data.sheetError, /不能超过/);
+  d.page.inputSheet({ detail: { value: '200' } });
+  await d.page.confirmSheet();
+  assert.equal(d.nav.includes('BACK'), false);
+  assert.deepEqual(d.writes[0], { action: 'item.change', data: { id: 'd1', version: 2, kind: '消耗', quantity: 200 } });
+
+  d.page.change({ currentTarget: { dataset: { kind: '盘点' } } });
+  d.page.fillSheet({ currentTarget: { dataset: { value: '0' } } });
+  assert.equal(d.page.data.sheetWillClear, true);
+  d.page.toggleSheetShop({ detail: { value: ['add'] } });
+  await d.page.confirmSheet();
+  assert.equal(d.nav.includes('BACK'), true);
+  assert.equal(d.writes.at(-1).action, 'shopping.add');
+
+  // Shopping batch clearDone
+  const s = loadPage('pages/shopping/shopping.js', {
+    onCall: () => ({ shopping: [
+      { id: 's1', name: '鸡蛋', done: true, version: 1 },
+      { id: 's2', name: '牛奶', done: true, version: 2 },
+      { id: 's3', name: '番茄', done: false, version: 1 },
+    ] }),
+  });
+  await s.page.refresh();
+  s.page.clearDone();
+  await s.flush();
+  assert.deepEqual(s.writes.map(w => w.data.id), ['s1', 's2']);
+
+  // Add clearDraft
+  const a = loadPage('pages/add/add.js', {
+    storage: { 'add-draft-v2': { uid: 'u1', homeId: 'h1', rows: [{ name: '番茄', quantity: '2', unit: '个' }, { name: '鸡蛋', quantity: '6', unit: '个' }] } },
+  });
+  a.page.addRow();
+  a.page.clearDraft();
+  assert.equal(a.page.data.rows.length, 1);
+  assert.equal(a.page.data.rows[0].name, '');
+  assert.equal(a.storage.has('add-draft-v2'), false);
+
+  // Recipes exclude memory & preset toggle
+  const r = loadPage('pages/recipes/recipes.js', {
+    storage: { 'recipe-exclude-v1': ['香菜'] },
+    onCall: () => ({ servings: 2, ready: [], almost: [], inspiration: [], recipes: [], note: '' }),
+  });
+  r.page.onShow();
+  await r.flush();
+  assert.deepEqual(r.calls[0].data.exclude, ['香菜']);
+  r.page.toggleExcludePreset({ currentTarget: { dataset: { name: '花生' } } });
+  await r.flush();
+  assert.deepEqual(JSON.parse(JSON.stringify(r.storage.get('recipe-exclude-v1'))), ['香菜', '花生']);
+  r.page.toggleExcludePreset({ currentTarget: { dataset: { name: '香菜' } } });
+  await r.flush();
+  assert.deepEqual(JSON.parse(JSON.stringify(r.storage.get('recipe-exclude-v1'))), ['花生']);
+
+  // Reconcile unmentioned starts collapsed and toggles open
+  const rc = loadPage('pages/reconcile/reconcile.js', {
+    onCall: () => ({ summary: { inputs: 1, matched: 0, new: 1, same: 0, more: 0, less: 0, unmentioned: 2 }, groups: [], newGroups: [{ name: '梨', unit: '个', inputQuantity: 1 }], unmentioned: [{ name: '鸡蛋', unit: '个', quantity: 4, batches: [] }], note: '' }),
+  });
+  rc.page.input({ currentTarget: { dataset: { index: 0, field: 'name' } }, detail: { value: '梨' } });
+  await rc.page.compare();
+  assert.equal(rc.page.data.showUnmentioned, false);
+  rc.page.toggleUnmentioned();
+  assert.equal(rc.page.data.showUnmentioned, true);
 });

@@ -112,7 +112,7 @@ Page({
     const index = Number(e.currentTarget.dataset.index);
     const delta = Number(e.currentTarget.dataset.delta);
     if (typeof stepQuantity !== 'function') return;
-    const next = this.data.rows.map((r, i) => i === index ? { ...r, quantity: stepQuantity(r.quantity, delta, 1) } : r);
+    const next = this.data.rows.map((r, i) => i === index ? { ...r, quantity: stepQuantity(r.quantity, delta, 1, r.unit) } : r);
     this.syncRows(next, { error: '' });
   },
   quickDate(e) {
@@ -135,6 +135,21 @@ Page({
     const idx = Number(e.currentTarget.dataset.index);
     const rows = this.data.rows.filter((_, i) => i !== idx);
     this.syncRows(rows.length ? rows : [blank()]);
+  },
+  clearDraft() {
+    const count = (this.data.rows || []).length;
+    wx.showModal({
+      title: '清空录入草稿',
+      content: '清空当前 ' + count + ' 项未提交的食材草稿？',
+      confirmText: '确认清空',
+      confirmColor: '#FF3B30',
+      success: r => {
+        if (!r.confirm) return;
+        wx.removeStorageSync('add-draft-v2');
+        this.syncRows([blank()], { error: '' }, false);
+        wx.showToast({ title: '已清空草稿', icon: 'none' });
+      },
+    });
   },
   save() {
     return api.run(this, async () => {

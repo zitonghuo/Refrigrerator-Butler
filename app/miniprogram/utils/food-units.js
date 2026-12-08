@@ -98,14 +98,24 @@ function addDaysIso(days, nowMs = Date.now()) {
   return bj.toISOString().slice(0, 10);
 }
 
-function stepQuantity(current, delta, min = 1) {
+function unitStep(unit) {
+  const u = typeof unit === 'string' ? unit.trim() : '';
+  if (/^(?:g|mL|克|毫升)$/i.test(u)) return 50;
+  if (/^(?:kg|斤|L|千克|公斤|升)$/i.test(u)) return 0.5;
+  return 1;
+}
+
+function stepQuantity(current, delta, min = 1, unit = '') {
+  const dir = Number(delta) < 0 ? -1 : 1;
+  const step = unit ? unitStep(unit) : Math.abs(Number(delta) || 1);
+  const floor = min === 0 ? 0 : (step < 1 ? step : step >= 10 ? Math.min(10, step) : min);
   const raw = current === '' || current == null ? '' : String(current).trim();
   const parsed = Number(raw);
   if (raw === '' || !Number.isFinite(parsed)) {
-    return delta > 0 ? String(Math.max(min, 1)) : String(min);
+    return dir > 0 ? String(Math.max(floor, step)) : String(floor);
   }
-  const next = Math.round((parsed + delta) * 1e6) / 1e6;
-  return String(Math.max(min, next));
+  const next = Math.round((parsed + dir * step) * 1e6) / 1e6;
+  return String(Math.max(floor, next));
 }
 
 function eventTone(kind) {
@@ -116,4 +126,4 @@ function eventTone(kind) {
   return '';
 }
 
-module.exports = { units, suggestedUnit, prepareFood, assessFood, summarizeFoods, sortFoodsForReview, addDaysIso, stepQuantity, eventTone };
+module.exports = { units, suggestedUnit, prepareFood, assessFood, summarizeFoods, sortFoodsForReview, addDaysIso, unitStep, stepQuantity, eventTone };

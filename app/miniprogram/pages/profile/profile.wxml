@@ -1,1 +1,103 @@
-<view class="wrap"><view class="title">个人中心</view><view wx:if="{{error}}" class="error">{{error}}</view><view wx:if="{{loading}}" class="detail">正在同步…</view><button wx:if="{{error}}" class="secondary" bindtap="refresh">重新加载</button><view wx:if="{{pending}}" class="notice"><view class="name">有一笔操作尚未确认</view><view class="detail">将使用原操作编号重试，避免重复提交。超过 24 小时的请求会被拒绝；届时请核对库存后重新操作。</view><button bindtap="recover" disabled="{{busy || loading}}">恢复提交</button></view><view class="panel"><view class="section-title">今天的冰箱安排</view><button class="secondary" bindtap="today">今日待办 · 临期与采购</button><view class="row"><button class="secondary field" bindtap="recipes">做什么菜</button><button class="secondary field" bindtap="reports">周报 / 月报</button></view><button class="secondary" bindtap="reminders">微信到期提醒</button></view><view class="panel"><view class="label">家庭中显示的称呼</view><input value="{{name}}" bindinput="input" maxlength="24" disabled="{{busy}}"/><button bindtap="save" disabled="{{busy || loading}}">保存称呼</button><view class="detail">不会读取你的微信头像、昵称或手机号。</view></view><view class="panel"><view class="section-title">{{home?home.name:'尚未加入家庭'}}</view><button wx:if="{{!home}}" class="secondary" bindtap="home">创建或加入家庭</button><block wx:else><view class="row"><button class="secondary field" bindtap="reconcile" disabled="{{busy || loading}}">库存盘点对账</button><button class="secondary field" bindtap="aliases" disabled="{{busy || loading}}">食材别名规则</button></view><button class="secondary" bindtap="exportHome" loading="{{busy}}" disabled="{{busy || loading}}">导出家庭数据（JSON）</button><view wx:if="{{exportData}}" class="notice"><view class="heading"><view class="name">导出已就绪 · 约 {{exportData.kb}} KB</view><button class="text-button" bindtap="closeExport">收起</button></view><view class="detail">在库 {{exportData.items}} 批 · 采购 {{exportData.shopping}} 项 · 记录 {{exportData.events}} 条 · 别名 {{exportData.aliases}} 条（不含邀请码和 OpenID）。</view><view class="row"><button class="field" bindtap="copyExport">复制完整 JSON</button><button class="secondary field" bindtap="shareExport" disabled="{{busy}}">分享文件</button></view><button class="text-button" bindtap="toggleExport">{{showExport?'隐藏 JSON 预览':'展开 JSON 预览'}}</button><text wx:if="{{showExport}}" selectable class="code" style="display:block;white-space:pre-wrap;max-height:420rpx;overflow:auto;font-size:22rpx">{{exportData.preview}}</text></view></block><button class="secondary" bindtap="privacy">隐私说明</button><button class="secondary" bindtap="contact">复制联系邮箱</button><view class="detail">{{email}}</view></view><button class="secondary" bindtap="logout" disabled="{{busy || loading}}">退出登录</button><button class="text-button danger" bindtap="remove" disabled="{{busy || loading}}">注销账号</button><view class="footnote detail">小满冰箱 · 冷鲜栈</view></view>
+<view class="wrap">
+  <view class="eyebrow">{{home ? home.name : '尚未加入家庭'}}</view>
+  <view class="title">我的</view>
+  <view wx:if="{{error}}" class="error">{{error}}</view>
+  <view wx:if="{{loading && !user}}" class="detail">正在同步…</view>
+  <button wx:if="{{error}}" class="secondary btn-tight" bindtap="refresh">重新加载</button>
+
+  <view wx:if="{{pending}}" class="panel" style="background:#FFFBF2;border:1rpx solid rgba(255,149,0,.3)">
+    <view class="name">有一笔操作尚未确认</view>
+    <view class="detail">将使用原操作编号重试，避免重复提交。超过 24 小时的请求会被拒绝。</view>
+    <button class="btn-tight" bindtap="recover" disabled="{{busy || loading}}">恢复提交</button>
+  </view>
+
+  <view class="group-caption">个人称呼</view>
+  <view class="panel" style="padding:22rpx 26rpx">
+    <view class="row" style="gap:14rpx">
+      <input style="margin:0;flex:1" value="{{name}}" bindinput="input" placeholder="家庭中显示的称呼" maxlength="24" disabled="{{busy}}"/>
+      <button class="small" hover-class="tap-hover" bindtap="save" disabled="{{busy || loading}}">保存</button>
+    </view>
+    <view class="muted" style="font-size:21rpx;margin-top:12rpx">不会读取你的微信头像、昵称或手机号。</view>
+  </view>
+
+  <view class="group-caption">冰箱工具</view>
+  <view class="inset-group">
+    <view class="inset-row" hover-class="tap-hover" bindtap="today">
+      <text class="name" style="font-size:28rpx;font-weight:500">今日待办</text>
+      <text class="muted">临期与采购 ›</text>
+    </view>
+    <view class="inset-row" hover-class="tap-hover" bindtap="recipes">
+      <text class="name" style="font-size:28rpx;font-weight:500">做什么菜</text>
+      <text class="muted">›</text>
+    </view>
+    <view class="inset-row" hover-class="tap-hover" bindtap="reports">
+      <text class="name" style="font-size:28rpx;font-weight:500">周报 / 月报</text>
+      <text class="muted">›</text>
+    </view>
+    <view class="inset-row" hover-class="tap-hover" bindtap="reminders">
+      <text class="name" style="font-size:28rpx;font-weight:500">微信到期提醒</text>
+      <text class="muted">›</text>
+    </view>
+  </view>
+
+  <view class="group-caption">家庭与数据</view>
+  <view wx:if="{{!home}}" class="inset-group">
+    <view class="inset-row" hover-class="tap-hover" bindtap="home">
+      <text class="name" style="font-size:28rpx;font-weight:500;color:#0E7C7B">创建或加入家庭</text>
+      <text class="muted">›</text>
+    </view>
+  </view>
+  <block wx:else>
+    <view class="inset-group">
+      <view class="inset-row" hover-class="tap-hover" bindtap="reconcile">
+        <text class="name" style="font-size:28rpx;font-weight:500">库存盘点对账</text>
+        <text class="muted">›</text>
+      </view>
+      <view class="inset-row" hover-class="tap-hover" bindtap="aliases">
+        <text class="name" style="font-size:28rpx;font-weight:500">食材别名规则</text>
+        <text class="muted">›</text>
+      </view>
+      <view class="inset-row" hover-class="tap-hover" bindtap="exportHome">
+        <text class="name" style="font-size:28rpx;font-weight:500">导出家庭数据（JSON）</text>
+        <text class="muted">{{busy ? '生成中…' : '›'}}</text>
+      </view>
+    </view>
+
+    <view wx:if="{{exportData}}" class="panel">
+      <view class="heading">
+        <view class="name" style="font-size:27rpx">导出已就绪 · 约 {{exportData.kb}} KB</view>
+        <button class="text-button" bindtap="closeExport">收起</button>
+      </view>
+      <view class="detail num">在库 {{exportData.items}} 批 · 采购 {{exportData.shopping}} 项 · 记录 {{exportData.events}} 条 · 别名 {{exportData.aliases}} 条（不含邀请码和 OpenID）。</view>
+      <view class="row" style="margin-top:8rpx">
+        <button class="field btn-tight" hover-class="tap-hover" bindtap="copyExport">复制完整 JSON</button>
+        <button class="secondary field btn-tight" hover-class="tap-hover" bindtap="shareExport" disabled="{{busy}}">分享文件</button>
+      </view>
+      <button class="text-button" style="font-size:23rpx;margin-top:6rpx" bindtap="toggleExport">{{showExport ? '隐藏 JSON 预览' : '展开 JSON 预览'}}</button>
+      <text wx:if="{{showExport}}" selectable class="code" style="display:block;text-align:left;letter-spacing:0;white-space:pre-wrap;max-height:400rpx;overflow:auto;font-size:21rpx;font-weight:400">{{exportData.preview}}</text>
+    </view>
+  </block>
+
+  <view class="group-caption">关于</view>
+  <view class="inset-group">
+    <view class="inset-row" hover-class="tap-hover" bindtap="privacy">
+      <text class="name" style="font-size:28rpx;font-weight:500">隐私说明</text>
+      <text class="muted">›</text>
+    </view>
+    <view class="inset-row" hover-class="tap-hover" bindtap="contact">
+      <text class="name" style="font-size:28rpx;font-weight:500">复制联系邮箱</text>
+      <text class="muted" style="font-size:22rpx">{{email}}</text>
+    </view>
+  </view>
+
+  <view class="inset-group">
+    <view class="inset-row" style="justify-content:center" hover-class="tap-hover" bindtap="logout">
+      <text style="color:#1C1C1E;font-size:28rpx;font-weight:500">退出登录</text>
+    </view>
+    <view class="inset-row" style="justify-content:center" hover-class="tap-hover" bindtap="remove">
+      <text style="color:#FF3B30;font-size:28rpx;font-weight:500">注销账号</text>
+    </view>
+  </view>
+
+  <view class="footnote">小满冰箱 · 冷鲜栈</view>
+</view>

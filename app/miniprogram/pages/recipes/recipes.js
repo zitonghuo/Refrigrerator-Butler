@@ -1,5 +1,8 @@
 const api = require('../../utils/api');
 
+const EXCLUDE_KEY = 'recipe-exclude-v1';
+const EXCLUDE_PRESETS = ['香菜', '葱', '姜', '蒜', '辣椒', '花生', '海鲜'];
+
 function decorateRecipe(r) {
   const metaParts = [];
   if (r.category) metaParts.push(r.category);
@@ -15,11 +18,36 @@ function decorateRecipe(r) {
 }
 
 function parseExclude(text) {
-  return String(text || '')
-    .split(/[\s,，、;；]+/)
-    .map(s => s.trim())
-    .filter(Boolean)
-    .slice(0, 10);
+  const seen = new Set();
+  const out = [];
+  for (const part of String(text || '').split(/[\s,，、;；]+/)) {
+    const clean = part.trim();
+    if (!clean || seen.has(clean)) continue;
+    seen.add(clean);
+    out.push(clean);
+    if (out.length >= 10) break;
+  }
+  return out;
+}
+
+function buildPresets(tags) {
+  const set = new Set(tags || []);
+  return EXCLUDE_PRESETS.map(name => ({ name, active: set.has(name) }));
+}
+
+function loadSavedExclude() {
+  try {
+    const saved = wx.getStorageSync(EXCLUDE_KEY);
+    if (Array.isArray(saved)) return saved.filter(x => typeof x === 'string' && x.trim()).slice(0, 10);
+  } catch { /* ignore storage errors */ }
+  return [];
+}
+
+function saveExclude(tags) {
+  try {
+    if (tags && tags.length) wx.setStorageSync(EXCLUDE_KEY, tags);
+    else wx.removeStorageSync(EXCLUDE_KEY);
+  } catch { /* ignore storage errors */ }
 }
 
 Page({
@@ -32,6 +60,7 @@ Page({
     excludeInput: '',
     excludeTags: [],
     excludeText: '',
+    presets: buildPresets([]),
     tab: '',
     tabChosen: false,
     stats: { ready: 0, almost: 0, inspiration: 0, total: 0 },
@@ -40,7 +69,21 @@ Page({
     expanded: {},
     note: '',
   },
-  onShow() { this.refresh(); },
+  onShow() {
+    if (!this.excludeLoaded) {
+      this.excludeLoaded = true;
+      const saved = loadSavedExclude();
+      if (saved.length) {
+        this.setData({
+          excludeTags: saved,
+          excludeInput: saved.join(' '),
+          excludeText: saved.join('、'),
+          presets: buildPresets(saved),
+        });
+      }
+    }
+    this.refresh();
+  },
   onPullDownRefresh() { this.refresh(); },
   refresh() {
     return api.load(this, async () => {
@@ -78,15 +121,34 @@ Page({
   inputExclude(e) {
     this.setData({ excludeInput: e.detail.value });
   },
+  toggleExcludePreset(e) {
+    if (this.data.loading || this.data.busy) return;
+    const term = e.currentTarget.dataset.name;
+    const current = parseExclude(this.data.excludeInput);
+    const next = current.includes(term)
+      ? current.filter(x => x !== term)
+      : [...current, term].slice(0, 10);
+    saveExclude(next);
+    this.setData({
+      excludeTags: next,
+      excludeInput: next.join(' '),
+      excludeText: next.join('、'),
+      presets: buildPresets(next),
+      tabChosen: false,
+    });
+    this.refresh();
+  },
   applyExclude() {
     if (this.data.loading || this.data.busy) return;
     const tags = parseExclude(this.data.excludeInput);
-    this.setData({ excludeTags: tags, excludeText: tags.join('、'), tabChosen: false });
+    saveExclude(tags);
+    this.setData({ excludeTags: tags, excludeText: tags.join('、'), presets: buildPresets(tags), tabChosen: false });
     this.refresh();
   },
   clearExclude() {
     if (this.data.loading || this.data.busy) return;
-    this.setData({ excludeInput: '', excludeTags: [], excludeText: '', tabChosen: false });
+    saveExclude([]);
+    this.setData({ excludeInput: '', excludeTags: [], excludeText: '', presets: buildPresets([]), tabChosen: false });
     this.refresh();
   },
   toggleSteps(e) {

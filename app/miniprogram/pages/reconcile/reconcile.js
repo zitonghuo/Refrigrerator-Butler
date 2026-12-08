@@ -26,6 +26,7 @@ Page({
     sourceHint: '',
     result: null,
     doneKeys: {},
+    showUnmentioned: false,
   },
   syncRows(rows, extra = {}) {
     const packed = packReconcileRows(rows);
@@ -113,7 +114,7 @@ Page({
     const index = Number(e.currentTarget.dataset.index);
     const delta = Number(e.currentTarget.dataset.delta);
     if (typeof stepQuantity !== 'function') return;
-    const next = this.data.rows.map((r, i) => i === index ? { ...r, quantity: stepQuantity(r.quantity, delta, 0) } : r);
+    const next = this.data.rows.map((r, i) => i === index ? { ...r, quantity: stepQuantity(r.quantity, delta, 0, r.unit) } : r);
     this.syncRows(next, { result: null, error: '' });
   },
   addRow() {
@@ -161,9 +162,13 @@ Page({
       this.setData({
         result: { ...res, groups, newGroups, unmentioned },
         doneKeys: {},
+        showUnmentioned: false,
         status: '比对完成（尚未修改库存）。请在下方按需确认调整。',
       });
     });
+  },
+  toggleUnmentioned() {
+    this.setData({ showUnmentioned: !this.data.showUnmentioned });
   },
   applyGroup(e) {
     const idx = Number(e.currentTarget.dataset.index);

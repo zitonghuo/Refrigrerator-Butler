@@ -71,6 +71,26 @@ Page({
       },
     });
   },
+  clearDone() {
+    const done = this.data.doneItems || [];
+    if (!done.length || this.data.busy || this.data.loading) return;
+    wx.showModal({
+      title: '清空已购买记录',
+      content: '一次性移除全部 ' + done.length + ' 项已购买记录？',
+      confirmText: '确认清空',
+      confirmColor: '#FF3B30',
+      success: r => {
+        if (!r.confirm) return;
+        api.run(this, async () => {
+          for (const item of done) {
+            await api.write('shopping.remove', { id: item.id, version: item.version });
+          }
+          await this.fetch();
+          wx.showToast({ title: '已清空 ' + done.length + ' 项', icon: 'none' });
+        });
+      },
+    });
+  },
   remove(e) {
     const item = this.data.items.find(i => i.id === e.currentTarget.dataset.id);
     if (!item) return;

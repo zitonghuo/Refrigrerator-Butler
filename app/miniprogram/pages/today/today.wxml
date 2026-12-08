@@ -1,1 +1,48 @@
-<view class="wrap"><view class="eyebrow">先看日期，再安排一餐</view><view class="title">今天先做什么</view><view wx:if="{{error}}" class="error">{{error}}<button bindtap="refresh">重试</button></view><view wx:if="{{loading}}" class="detail">正在整理待办…</view><view class="row"><button class="secondary field" bindtap="recipes">看看能做什么菜</button><button class="secondary field" bindtap="reminders">微信到期提醒</button></view><block wx:for="{{groups}}" wx:key="name"><view wx:if="{{item.items.length}}" class="panel"><view class="section-title">{{item.name}}</view><view wx:for="{{item.items}}" wx:for-item="food" wx:key="id" class="entry" data-id="{{food.id}}" bindtap="detail"><view class="name">{{food.name}}</view><view class="detail">{{food.expiry}} · {{food.quantity}} {{food.unit}} · {{food.location}} ›</view></view></view></block><view wx:if="{{shopping.length}}" class="panel"><view class="section-title">还要买 · {{shopping.length}} 项</view><view wx:for="{{shopping}}" wx:key="id" class="entry">{{item.name}}</view><button class="secondary" bindtap="shopping">打开采购清单</button></view><view wx:if="{{empty && !loading && !error}}" class="panel empty">今天没有临期待办和待采购项。</view><view class="detail">日期提醒不代表食材安全；已过期食材不参与菜谱匹配。</view></view>
+<view class="wrap">
+  <view class="eyebrow">先看日期，再安排一餐</view>
+  <view class="title">今日待办</view>
+  <view wx:if="{{error}}" class="error">{{error}}<button class="secondary btn-tight" bindtap="refresh">重试</button></view>
+  <view wx:if="{{loading}}" class="detail">正在整理待办…</view>
+
+  <view class="row" style="margin:18rpx 0 10rpx">
+    <button class="secondary field btn-tight" hover-class="tap-hover" bindtap="recipes">看看做什么菜</button>
+    <button class="ghost-btn field btn-tight" style="background:#FFFFFF" hover-class="tap-hover" bindtap="reminders">微信到期提醒</button>
+  </view>
+
+  <block wx:for="{{groups}}" wx:key="name">
+    <block wx:if="{{item.items.length}}">
+      <view class="group-caption">{{item.name}}（{{item.items.length}}）</view>
+      <view class="inset-group">
+        <view wx:for="{{item.items}}" wx:for-item="food" wx:key="id" class="inset-row with-bar" hover-class="tap-hover" data-id="{{food.id}}" bindtap="detail">
+          <view class="vbar {{food.band}}"></view>
+          <view class="item-main">
+            <view class="name food-name">{{food.name}}</view>
+            <view class="muted num" style="margin-top:4rpx;font-size:22rpx">{{food.location}} · {{food.expiry}}</view>
+          </view>
+          <view class="row-right">
+            <view class="quantity" style="font-size:28rpx">{{food.quantity}} <text class="muted">{{food.unit}}</text></view>
+            <text class="muted">›</text>
+          </view>
+        </view>
+      </view>
+    </block>
+  </block>
+
+  <block wx:if="{{shopping.length}}">
+    <view class="group-caption">
+      <text>还要买（{{shopping.length}}）</text>
+      <button class="text-button" style="font-size:23rpx" bindtap="shopping">打开清单 ›</button>
+    </view>
+    <view class="inset-group">
+      <view wx:for="{{shopping}}" wx:key="id" class="inset-row">
+        <text class="name" style="font-size:28rpx;font-weight:500">{{item.name}}</text>
+      </view>
+    </view>
+  </block>
+
+  <view wx:if="{{empty && !loading && !error}}" class="panel empty">
+    <view class="name">今天没有临期待办</view>
+    <view class="detail">冰箱里的食材状态良好，也没有待采购项。</view>
+  </view>
+  <view class="footnote">日期提醒不代表食材安全；已过期食材不参与菜谱匹配。</view>
+</view>

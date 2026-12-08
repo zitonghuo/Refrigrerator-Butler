@@ -20,37 +20,38 @@
   ],
   "window": {
     "navigationBarTitleText": "小满冰箱",
-    "navigationBarBackgroundColor": "#f2f6fa",
+    "navigationBarBackgroundColor": "#F2F2F7",
     "navigationBarTextStyle": "black",
-    "backgroundColor": "#f2f6fa",
+    "backgroundColor": "#F2F2F7",
     "backgroundTextStyle": "dark"
   },
   "tabBar": {
-    "color": "#647b8b",
-    "selectedColor": "#197c80",
-    "backgroundColor": "#ffffff",
+    "color": "#8E8E93",
+    "selectedColor": "#0E7C7B",
+    "backgroundColor": "#FFFFFF",
+    "borderStyle": "black",
     "list": [
       {
         "pagePath": "pages/home/home",
-        "text": "我的冰箱",
+        "text": "冰箱",
         "iconPath": "images/tab-fridge.png",
         "selectedIconPath": "images/tab-fridge-active.png"
       },
       {
         "pagePath": "pages/shopping/shopping",
-        "text": "采购清单",
+        "text": "采购",
         "iconPath": "images/tab-shopping.png",
         "selectedIconPath": "images/tab-shopping-active.png"
       },
       {
         "pagePath": "pages/family/family",
-        "text": "我的家庭",
+        "text": "家庭",
         "iconPath": "images/tab-family.png",
         "selectedIconPath": "images/tab-family-active.png"
       },
       {
         "pagePath": "pages/profile/profile",
-        "text": "个人中心",
+        "text": "我的",
         "iconPath": "images/tab-profile.png",
         "selectedIconPath": "images/tab-profile-active.png"
       }

@@ -1,6 +1,19 @@
 const api = require('../../utils/api');
 
 const BAND_RANK = { expired: 0, urgent: 1, soon: 2, week: 3, fresh: 4, unknown: 5 };
+const SORT_KEYS = ['expiry', 'recent', 'name'];
+const SORT_LABELS = ['到期优先', '最近入库', '按名称'];
+const SORT_LABEL_MAP = { expiry: '到期优先', recent: '最近入库', name: '按名称' };
+
+function expiryMeta(row) {
+  if (!row.expiry) return { text: '日期待补', tone: 'warn' };
+  const suffix = row.source === 'estimate' ? ' · 估算' : '';
+  const short = String(row.expiry).length === 10 ? String(row.expiry).slice(5) : row.expiry;
+  if (row.band === 'expired') return { text: '已过期 (' + short + ')', tone: 'danger' };
+  if (row.band === 'urgent') return { text: '今天到期' + suffix, tone: 'warn' };
+  if (row.band === 'soon') return { text: short + ' 到期' + suffix, tone: 'warn' };
+  return { text: short + ' 到期' + suffix, tone: '' };
+}
 
 function compareItems(a, b, mode) {
   if (mode === 'recent') {
@@ -30,9 +43,18 @@ Page({
     urgentOnly: false,
     expiredOnly: false,
     sortBy: 'expiry',
+    sortIndex: 0,
+    sortLabels: SORT_LABELS,
+    sortLabel: '到期优先',
     urgent: 0,
     expired: 0,
     pending: 0,
+    consumeTarget: null,
+    consumeQty: '',
+    consumeHalf: '',
+    consumeError: '',
+    consumeWillClear: false,
+    consumeAddShop: false,
   },
   media() { wx.navigateTo({ url: '/pages/media/media' }); },
   reconcile() { wx.navigateTo({ url: '/pages/reconcile/reconcile' }); },
@@ -45,10 +67,15 @@ Page({
   onPullDownRefresh() { this.refresh(); },
   async fetch() {
     const s = await api.call('snapshot');
-    const items = (s.items || []).map(row => ({
-      ...api.decorate(row),
-      canStepOne: Number(row.quantity) > 1,
-    }));
+    const items = (s.items || []).map(row => {
+      const dec = api.decorate(row);
+      const em = expiryMeta(dec);
+      return {
+        ...dec,
+        expiryText: em.text,
+        expiryTone: em.tone,
+      };
+    });
     this.setData({
       home: s.home,
       items,
@@ -92,7 +119,15 @@ Page({
     if (typeof wx.pageScrollTo === 'function') wx.pageScrollTo({ selector: '#inventory-list', duration: 220 });
   },
   setSort(e) {
-    this.setData({ sortBy: e.currentTarget.dataset.sort });
+    const sortBy = e.currentTarget.dataset.sort;
+    const idx = Math.max(0, SORT_KEYS.indexOf(sortBy));
+    this.setData({ sortBy, sortIndex: idx, sortLabel: SORT_LABEL_MAP[sortBy] || '到期优先' });
+    this.filterItems();
+  },
+  pickSort(e) {
+    const idx = Number(e.detail.value) || 0;
+    const sortBy = SORT_KEYS[idx] || 'expiry';
+    this.setData({ sortBy, sortIndex: idx, sortLabel: SORT_LABEL_MAP[sortBy] || '到期优先' });
     this.filterItems();
   },
   clear() {
@@ -106,25 +141,80 @@ Page({
     const item = (this.data.items || []).find(i => i.id === id);
     if (!item || this.data.busy || this.data.loading) return;
     const qty = Number(item.quantity);
-    if (qty > 1) {
-      return api.run(this, async () => {
-        await api.write('item.change', { id: item.id, version: item.version, kind: '消耗', quantity: 1 });
-        await this.fetch();
-        wx.showToast({ title: '已消耗 1 ' + item.unit, icon: 'none' });
-      });
+    const half = qty > 0 ? Math.round((qty / 2) * 100) / 100 : 0;
+    this.setData({
+      consumeTarget: { id: item.id, name: item.name, quantity: item.quantity, unit: item.unit, version: item.version },
+      consumeQty: '',
+      consumeHalf: half > 0 && half < qty ? String(half) : '',
+      consumeError: '',
+      consumeWillClear: false,
+      consumeAddShop: false,
+    });
+  },
+  noop() {},
+  closeConsume() {
+    if (this.data.busy) return;
+    this.setData({ consumeTarget: null, consumeQty: '', consumeHalf: '', consumeError: '', consumeWillClear: false, consumeAddShop: false });
+  },
+  applyConsumeValue(val) {
+    const err = this.validateConsume(val);
+    const target = this.data.consumeTarget;
+    const n = Number(String(val == null ? '' : val).trim());
+    const willClear = Boolean(target && !err && String(val == null ? '' : val).trim() !== '' && n >= Number(target.quantity));
+    this.setData({ consumeQty: val, consumeError: err, consumeWillClear: willClear, ...(willClear ? {} : { consumeAddShop: false }) });
+  },
+  inputConsume(e) {
+    this.applyConsumeValue(e.detail.value);
+  },
+  fillConsume(e) {
+    this.applyConsumeValue(String(e.currentTarget.dataset.value || ''));
+  },
+  toggleConsumeShop(e) {
+    this.setData({ consumeAddShop: e.detail.value.includes('add') });
+  },
+  validateConsume(raw) {
+    const target = this.data.consumeTarget;
+    if (!target) return '';
+    const trimmed = String(raw == null ? '' : raw).trim();
+    if (!trimmed) return '';
+    const n = Number(trimmed);
+    if (!Number.isFinite(n) || n <= 0) return '请输入大于 0 的消耗数量';
+    if (n > Number(target.quantity)) return '不能超过当前库存 ' + target.quantity + ' ' + target.unit;
+    return '';
+  },
+  confirmConsume() {
+    const target = this.data.consumeTarget;
+    if (!target || this.data.busy || this.data.loading) return;
+    const trimmed = String(this.data.consumeQty == null ? '' : this.data.consumeQty).trim();
+    if (!trimmed) {
+      this.setData({ consumeError: '请输入本次消耗数量' });
+      return;
     }
-    wx.showModal({
-      title: '确认已吃完',
-      content: '将「' + item.name + '」剩余的 ' + item.quantity + ' ' + item.unit + ' 记为已消耗并移出在库列表？',
-      confirmText: '确认吃完',
-      success: r => {
-        if (!r.confirm) return;
-        api.run(this, async () => {
-          await api.write('item.change', { id: item.id, version: item.version, kind: '消耗', quantity: item.quantity });
-          await this.fetch();
-          wx.showToast({ title: '已记为吃完' });
-        });
-      },
+    const err = this.validateConsume(trimmed);
+    if (err) {
+      this.setData({ consumeError: err });
+      return;
+    }
+    const amount = Number(trimmed);
+    const cleared = amount >= Number(target.quantity);
+    const addShop = cleared && this.data.consumeAddShop;
+    return api.run(this, async () => {
+      await api.write('item.change', { id: target.id, version: target.version, kind: '消耗', quantity: amount });
+      let addedShop = false;
+      if (addShop) {
+        const snap = await api.call('snapshot');
+        const exists = (snap.shopping || []).some(row => !row.done && row.name === target.name);
+        if (!exists) {
+          await api.write('shopping.add', { name: target.name });
+          addedShop = true;
+        }
+      }
+      this.setData({ consumeTarget: null, consumeQty: '', consumeHalf: '', consumeError: '', consumeWillClear: false, consumeAddShop: false });
+      await this.fetch();
+      wx.showToast({
+        title: addedShop ? '已消耗完并加入采购' : cleared ? '已全部消耗' : '已消耗 ' + amount + ' ' + target.unit,
+        icon: 'none',
+      });
     });
   },
 });

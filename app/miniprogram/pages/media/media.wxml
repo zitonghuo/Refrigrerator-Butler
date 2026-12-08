@@ -1,71 +1,82 @@
-<view class="wrap">
-  <view class="eyebrow">拍照 · 小票 · 视频扫拍</view>
-  <view class="title">把食材拍下来</view>
-  <view class="sub">照片最多 4 MB；视频最多 30 秒、12 MB。识别结果需人工核对后才会入库。</view>
-  <view wx:if="{{!cloudEnabled}}" class="notice detail">当前为本机临时预览，点击识别并同意后才会发送处理；退出页面后临时预览不保留。</view>
-  <view wx:else class="notice detail">家庭成员可查看已上传附件（保留 30 天）。识别结果需人工核对，不会自动判断食材是否安全。</view>
-  <view wx:if="{{error}}" class="error">{{error}}</view>
-  <button wx:if="{{error && cloudEnabled}}" class="secondary" bindtap="refresh" disabled="{{busy}}">刷新附件</button>
-
-  <view class="row">
-    <button class="field" data-kind="image" bindtap="capture" disabled="{{busy || loading}}">拍照 / 选照片</button>
-    <button class="field secondary" data-kind="video" bindtap="capture" disabled="{{busy || loading}}">录像 / 选视频</button>
+<view class="wrap {{foods && foods.length ? 'has-float' : ''}}">
+  <view class="hero-actions" style="margin-top:8rpx">
+    <button class="hero-card primary" hover-class="tap-hover" data-kind="image" bindtap="capture" disabled="{{busy || loading}}">
+      <image src="/images/ico-camera-white.png" mode="aspectFit" class="hero-card-icon"/>
+      <view>
+        <text class="hero-card-title">拍照 / 选照片</text>
+        <text class="hero-card-sub">单图 · 小票 · 最多 4 MB</text>
+      </view>
+    </button>
+    <button class="hero-card" hover-class="tap-hover" data-kind="video" bindtap="capture" disabled="{{busy || loading}}">
+      <image src="/images/ico-reconcile.png" mode="aspectFit" class="hero-card-icon"/>
+      <view>
+        <text class="hero-card-title">录像 / 选视频</text>
+        <text class="hero-card-sub">扫拍去重 · 最多 30 秒</text>
+      </view>
+    </button>
   </view>
+
+  <view wx:if="{{!local && !videoFrames.length && !foods}}" class="panel" style="padding:22rpx 26rpx">
+    <view class="detail" style="margin:0">{{cloudEnabled ? '家庭成员可查看已上传附件（保留 30 天）。识别结果需人工核对，不会自动判断食材是否安全。' : '当前为本机临时预览，点击识别并同意后才会发送处理；退出页面后不保留原图。'}}</view>
+  </view>
+
+  <view wx:if="{{error}}" class="error">{{error}}</view>
+  <button wx:if="{{error && cloudEnabled}}" class="secondary btn-tight" bindtap="refresh" disabled="{{busy}}">刷新附件</button>
 
   <view wx:if="{{local}}" class="panel">
     <image wx:if="{{local.kind==='image'}}" src="{{local.path}}" mode="widthFix" class="media-image" bindtap="previewLocal" binderror="localError"/>
     <video wx:else src="{{local.path}}" controls class="media-video" binderror="localError"/>
 
     <block wx:if="{{local.kind==='image'}}">
-      <view class="detail">点击照片可放大检查；智谱判断种类，计数模型辅助标注可见目标。</view>
-      <button class="btn-tight" bindtap="recognizeGlm" loading="{{busy}}" disabled="{{busy || loading}}">识别食材并计数</button>
-      <view class="row">
-        <button class="field secondary btn-tight" data-kind="single" bindtap="recognizeGlm" disabled="{{busy || loading}}">辨认单个食材</button>
-        <button class="field secondary btn-tight" data-kind="receipt" bindtap="recognizeGlm" disabled="{{busy}}">{{receiptProgress || '识别小票'}}</button>
+      <view class="detail">点击照片可放大检查；识别与计数结果需人工核对后入库。</view>
+      <button class="btn-tight" hover-class="tap-hover" bindtap="recognizeGlm" loading="{{busy}}" disabled="{{busy || loading}}">识别食材并计数</button>
+      <view class="row" style="margin-top:8rpx">
+        <button class="field secondary btn-tight" hover-class="tap-hover" data-kind="single" bindtap="recognizeGlm" disabled="{{busy || loading}}">辨认单个食材</button>
+        <button class="field secondary btn-tight" hover-class="tap-hover" data-kind="receipt" bindtap="recognizeGlm" disabled="{{busy}}">{{receiptProgress || '识别小票'}}</button>
       </view>
     </block>
 
     <block wx:else>
       <view class="detail">在本机抽取 2–5 张清晰关键帧（自动过滤模糊与重复），确认无隐私画面后再发送；整段视频仅扣 1 次额度。</view>
-      <button class="btn-tight" bindtap="extractFrames" loading="{{busy}}" disabled="{{busy || loading}}">{{videoProgress || '提取关键帧并预览'}}</button>
-      <button wx:if="{{!videoDecodeError}}" class="secondary btn-tight" bindtap="pickMultiPhotos" disabled="{{busy || loading}}">改选 2–5 张照片</button>
+      <button class="btn-tight" hover-class="tap-hover" bindtap="extractFrames" loading="{{busy}}" disabled="{{busy || loading}}">{{videoProgress || '提取关键帧并预览'}}</button>
+      <button wx:if="{{!videoDecodeError}}" class="secondary btn-tight" hover-class="tap-hover" bindtap="pickMultiPhotos" disabled="{{busy || loading}}">改选 2–5 张照片</button>
       <view wx:if="{{videoDecodeError}}" class="decode-fallback">
-        <view class="error">{{videoDecodeError}}</view>
+        <view class="error" style="margin-top:0">{{videoDecodeError}}</view>
         <view class="detail">为避免把单张封面误当成整段视频结果，系统不会自动降级：</view>
         <button class="btn-tight" bindtap="pickMultiPhotos" disabled="{{busy}}">改选 2–5 张照片</button>
         <button wx:if="{{local.thumbPath}}" class="secondary btn-tight" bindtap="useVideoThumb" disabled="{{busy}}">仅识别封面帧（1 帧）</button>
       </view>
     </block>
 
-    <button wx:if="{{cloudEnabled}}" class="secondary btn-tight" bindtap="upload" loading="{{busy}}" disabled="{{busy}}">上传并保存到家庭附件</button>
+    <button wx:if="{{cloudEnabled}}" class="ghost-btn btn-tight" bindtap="upload" loading="{{busy}}" disabled="{{busy}}">上传并保存到家庭附件</button>
     <view class="link-row">
-      <button class="text-button" bindtap="saveLocal" disabled="{{busy}}">保存到手机相册</button>
-      <button class="text-button danger" bindtap="clearLocal" disabled="{{busy}}">清除本次预览</button>
+      <button class="text-button" bindtap="saveLocal" disabled="{{busy}}">保存到相册</button>
+      <button class="text-button danger" bindtap="clearLocal" disabled="{{busy}}">清除预览</button>
     </view>
   </view>
 
-  <view wx:if="{{status}}" class="status-bar {{videoSource==='thumb'?'warn':''}}">{{status}}</view>
-
-  <view wx:if="{{videoFrames.length}}" class="panel">
-    <view class="heading">
-      <view class="section-title">待识别关键帧（{{videoFrames.length}}/5）</view>
+  <view wx:if="{{videoFrames.length}}" class="panel" style="padding:22rpx 24rpx">
+    <view class="heading" style="margin-bottom:10rpx">
+      <view class="section-title">关键帧预览（{{videoFrames.length}}/5）</view>
       <text wx:if="{{videoSource==='thumb'}}" class="badge warn">仅封面 1 帧</text>
       <text wx:elif="{{videoSource==='photos'}}" class="badge ok">多张照片</text>
       <text wx:else class="badge ok">已去重去模糊</text>
     </view>
     <view wx:if="{{videoSource==='thumb'}}" class="error">仅使用视频封面 1 帧，不代表整段视频内容。</view>
-    <view class="detail">发送前可点击放大，移除模糊或含人脸、快递单等隐私的画面。</view>
     <scroll-view scroll-x class="frame-strip">
       <view class="frame-strip-inner">
-        <view wx:for="{{videoFrames}}" wx:key="index" class="frame-card">
-          <image src="{{item.path}}" mode="aspectFill" class="frame-thumb" data-index="{{index}}" bindtap="previewVideoFrame"/>
-          <view class="frame-meta">{{item.label}} · {{item.sizeKb}}KB</view>
-          <button class="text-button danger frame-remove" data-index="{{index}}" bindtap="removeVideoFrame" disabled="{{busy}}">移除</button>
+        <view wx:for="{{videoFrames}}" wx:key="index" class="kf-tile">
+          <image src="{{item.path}}" mode="aspectFill" class="kf-img" data-index="{{index}}" bindtap="previewVideoFrame"/>
+          <view class="kf-close" data-index="{{index}}" catchtap="removeVideoFrame">×</view>
+          <view class="kf-time">{{item.label}}</view>
         </view>
       </view>
     </scroll-view>
-    <button class="btn-tight" bindtap="recognizeVideo" loading="{{busy}}" disabled="{{busy || loading}}">识别以上 {{videoFrames.length}} 帧食材</button>
+    <view class="muted" style="text-align:center;font-size:21rpx;margin:4rpx 0 14rpx">已选 {{videoFrames.length}} 张清晰关键帧 · 点击可放大，右上角可移除含隐私画面</view>
+    <button class="btn-tight" hover-class="tap-hover" bindtap="recognizeVideo" loading="{{busy}}" disabled="{{busy || loading}}">识别以上 {{videoFrames.length}} 帧食材</button>
   </view>
+
+  <view wx:if="{{status}}" class="status-bar {{videoSource==='thumb'?'warn':''}}">{{status}}</view>
 
   <view wx:if="{{preview}}" class="panel">
     <image wx:if="{{preview.kind==='image'}}" src="{{preview.url}}" mode="widthFix" class="media-image" binderror="previewError"/>
@@ -87,135 +98,161 @@
     <input class="{{!suggestion.expiry?'input-warn':''}}" value="{{suggestion.expiry}}" data-field="expiry" bindinput="field" maxlength="10"/>
     <view class="detail">不会用生产日期冒充到期日期，也不会自动推算未明确标注的有效期。</view>
     <text selectable class="ocr-text">{{suggestion.text}}</text>
-    <checkbox-group bindchange="agreement"><label><checkbox value="checked" checked="{{confirmed}}"/>我已对照包装核对</label></checkbox-group>
-    <button bindtap="use" disabled="{{busy || !confirmed}}">带入入库表单</button>
+    <checkbox-group bindchange="agreement"><label class="agreement"><checkbox value="checked" checked="{{confirmed}}" color="#0E7C7B"/>我已对照包装核对</label></checkbox-group>
+    <button class="btn-tight" bindtap="use" disabled="{{busy || !confirmed}}">带入入库表单</button>
   </view>
 
-  <view wx:if="{{foods}}" class="panel">
-    <view class="heading">
-      <view class="section-title">核对候选食材（{{foods.length}}）</view>
-      <button wx:if="{{foods.length && foodSummary.noDate}}" class="text-button" bindtap="estimateAllFoods" disabled="{{busy}}">空日期自动估算</button>
-    </view>
-
+  <block wx:if="{{foods}}">
     <view wx:if="{{foods.length}}" class="review-banner {{foodSummary.missing ? 'has-missing' : foodSummary.uncertain ? 'has-uncertain' : ''}}">
-      <view class="name" bindtap="scrollToAttention">{{foodSummary.missing ? '有 ' + foodSummary.missing + ' 项缺少必填信息，点击定位标红项 ↓' : foodSummary.uncertain ? '有 ' + foodSummary.uncertain + ' 项存在不确定/争议，点击定位核对 ↓' : '全部 ' + foodSummary.total + ' 项必填信息已就绪'}}</view>
-      <view class="pill-summary">
-        <text wx:if="{{foodSummary.missing}}" class="stat-pill missing">待补必填 {{foodSummary.missing}}</text>
-        <text wx:if="{{foodSummary.uncertain}}" class="stat-pill uncertain">需确认 {{foodSummary.uncertain}}</text>
-        <text class="stat-pill ok">已就绪 {{foodSummary.ready}}</text>
-        <text wx:if="{{foodSummary.noDate}}" class="stat-pill">未填日期 {{foodSummary.noDate}}</text>
+      <view class="heading" style="gap:10rpx">
+        <view class="name" style="font-size:26rpx" bindtap="scrollToAttention">
+          {{foodSummary.missing ? foodSummary.missing + ' 项待补必填' : ''}}{{foodSummary.missing && foodSummary.uncertain ? ' · ' : ''}}{{foodSummary.uncertain ? foodSummary.uncertain + ' 项需确认' : ''}}{{foodSummary.attention ? ' · ' : '全部 '}}{{foodSummary.ready}} 项已就绪
+        </view>
+        <button wx:if="{{foodSummary.attention}}" class="chip {{attentionOnly?'active':''}}" bindtap="toggleAttentionOnly">{{attentionOnly ? '看全部' : '仅看待处理'}}</button>
       </view>
-      <view wx:if="{{foodSummary.attention}}" class="section-subbar">
-        <button class="chip {{attentionOnly?'active':''}}" bindtap="toggleAttentionOnly">{{attentionOnly ? '✓ 仅看待处理 (' + foodSummary.attention + ')' : '仅看待处理 (' + foodSummary.attention + ')'}}</button>
-        <button class="text-button" bindtap="prioritizeFoods" disabled="{{busy}}">待处理置顶 ↑</button>
+      <view class="section-subbar" style="margin-top:12rpx">
+        <view class="row" style="gap:18rpx;justify-content:flex-start">
+          <button wx:if="{{foodSummary.noDate}}" class="text-button" style="font-size:22rpx" bindtap="estimateAllFoods" disabled="{{busy}}">空日期自动估算</button>
+          <button wx:if="{{foodSummary.attention}}" class="text-button" style="font-size:22rpx" bindtap="prioritizeFoods" disabled="{{busy}}">待处理置顶</button>
+          <button wx:if="{{foodSummary.ready}}" class="text-button" style="font-size:22rpx" bindtap="collapseReadyFoods" disabled="{{busy}}">收起已就绪</button>
+        </view>
+        <text class="muted" style="font-size:21rpx">共 {{foods.length}} 项</text>
       </view>
     </view>
 
     <block wx:for="{{foods}}" wx:key="index">
-      <view wx:if="{{!attentionOnly || (item._ui && item._ui.needsAttention)}}" class="state-card is-{{item._ui ? item._ui.reviewState : 'ready'}}">
-        <view class="heading">
-          <view class="row" style="gap:12rpx">
-            <view class="label" style="margin:0;font-weight:650">食材 {{index+1}}</view>
-            <text wx:if="{{item._ui}}" class="badge {{item._ui.reviewState==='missing'?'missing':item._ui.reviewState==='uncertain'?'warn':'ok'}}">{{item._ui.stateBadge}}</text>
-          </view>
-          <button class="text-button danger" data-index="{{index}}" bindtap="removeFood" disabled="{{busy}}">移除</button>
-        </view>
-
-        <view wx:if="{{item._ui && item._ui.reasons.length}}" class="reason-tags">
-          <text wx:for="{{item._ui.reasons}}" wx:for-item="reason" wx:key="*this" class="{{reason==='缺名称'||reason==='待填数量'||reason==='缺单位'?'req-tag':'hint-tag'}}">{{reason}}</text>
-        </view>
-
-        <view wx:if="{{item.receiptLine}}" class="receipt-quote">
-          <text>票面原文：{{item.receiptLine}}</text>
-          <text wx:if="{{item.name.length === 1}}" class="hint-tag" style="margin-left:8rpx">可能漏字</text>
-        </view>
-        <view wx:if="{{item.countNote}}" class="count-note {{item._ui && item._ui.isUncertain ? 'warn' : ''}}">{{item.countNote}}</view>
-
-        <view wx:if="{{item.alternatives && item.alternatives.length}}" class="alt-banner">
-          <text>识别存在相近候选，可快速切换：</text>
-          <button class="chip active" disabled="{{busy}}" data-index="{{index}}" data-name="{{item.alternatives[0]}}" bindtap="chooseAlternative">改为{{item.alternatives[0]}}</button>
-        </view>
-
-        <view class="label-row">
-          <view class="label">名称</view>
-          <text wx:if="{{item._ui && item._ui.missingName}}" class="req-tag">必填</text>
-          <text wx:elif="{{item._ui && item._ui.shortReceipt}}" class="hint-tag">请补全品名</text>
-        </view>
-        <input class="{{item._ui && item._ui.missingName ? 'input-missing' : (item._ui && item._ui.shortReceipt ? 'input-warn' : '')}}" value="{{item.name}}" maxlength="80" placeholder="填写或修改食材名称" data-index="{{index}}" data-field="name" bindinput="changeFood" disabled="{{busy}}"/>
-
-        <view class="field-grid">
-          <view class="field">
-            <view class="label-row">
-              <view class="label">数量</view>
-              <text wx:if="{{item._ui && item._ui.missingQty}}" class="req-tag">待填</text>
+      <block wx:if="{{!attentionOnly || (item._ui && item._ui.needsAttention)}}">
+        <!-- Calm compact single-row card for ready items (tap to expand) -->
+        <view wx:if="{{!item._expanded && item._ui && item._ui.reviewState === 'ready'}}" class="state-card is-ready is-compact" hover-class="tap-hover" data-index="{{index}}" bindtap="toggleFoodExpand">
+          <view class="heading">
+            <view class="item-main">
+              <view class="name food-name">{{item.name}}</view>
+              <view class="muted" style="margin-top:4rpx;font-size:22rpx">
+                {{item.quantity}} {{item.unit}} · {{item.location}} · {{item.expiry || (item.source === 'estimate' ? '自动估算' : '日期待补')}}
+              </view>
             </view>
-            <view class="stepper">
-              <button class="step-btn" hover-class="tap-hover" data-index="{{index}}" data-delta="-1" bindtap="stepFoodQty" disabled="{{busy}}">−</button>
-              <input class="{{item._ui && item._ui.missingQty ? 'input-missing' : ''}}" type="digit" value="{{item.quantity === null || item.quantity === undefined ? '' : item.quantity}}" placeholder="数量" data-index="{{index}}" data-field="quantity" bindinput="changeFood" disabled="{{busy}}"/>
-              <button class="step-btn plus" hover-class="tap-hover" data-index="{{index}}" data-delta="1" bindtap="stepFoodQty" disabled="{{busy}}">+</button>
-            </view>
-          </view>
-          <view class="field">
-            <view class="label-row">
-              <view class="label">单位</view>
-              <text wx:if="{{item._ui && item._ui.missingUnit}}" class="req-tag">必填</text>
-            </view>
-            <view class="unit-combo">
-              <input class="{{item._ui && item._ui.missingUnit ? 'input-missing' : ''}}" placeholder="单位" value="{{item.unit}}" maxlength="12" data-index="{{index}}" data-field="unit" bindinput="changeFood" disabled="{{busy}}"/>
-              <picker range="{{units}}" data-index="{{index}}" bindchange="chooseUnit" disabled="{{busy}}">
-                <view class="unit-trigger">选 ▾</view>
-              </picker>
+            <view class="row-right">
+              <text class="badge ok">已就绪</text>
+              <text class="muted" style="font-size:22rpx">展开 ⌄</text>
             </view>
           </view>
         </view>
 
-        <view class="label">存放位置</view>
-        <view class="pill-row">
-          <button wx:for="{{locations}}" wx:for-item="loc" wx:key="*this" class="pill-btn {{item.location===loc?'active':''}}" data-index="{{index}}" data-location="{{loc}}" bindtap="pickFoodLocation" disabled="{{busy}}">{{loc}}</button>
-        </view>
-
-        <view class="label-row">
-          <view class="label">到期日期</view>
-          <text wx:if="{{item.expiry}}" class="ok-tag">已填</text>
-          <text wx:elif="{{item.source === 'estimate'}}" class="ok-tag">自动估算</text>
-          <text wx:else class="hint-tag">选填 · 建议补全</text>
-        </view>
-        <picker mode="date" value="{{item.expiry}}" data-index="{{index}}" data-field="expiry" bindchange="changeFood" disabled="{{busy}}">
-          <view class="picker {{!item.expiry && item.source !== 'estimate' ? 'picker-warn' : ''}}">
-            {{item.expiry ? '指定到期日' : (item.source === 'estimate' ? '参考保质期估算' : '暂未填写到期日')}}
-            <text>{{item.expiry || (item.source === 'estimate' ? '入库自动填入' : '选择日期')}} ›</text>
+        <!-- Expanded review card (default for missing / uncertain items, or expanded ready items) -->
+        <view wx:else class="state-card is-{{item._ui ? item._ui.reviewState : 'ready'}}">
+          <view class="heading">
+            <view class="row" style="gap:10rpx;justify-content:flex-start;min-width:0">
+              <view class="name food-name" style="font-size:31rpx">{{item.name || ('食材 ' + (index+1))}}</view>
+              <text wx:if="{{item._ui}}" class="badge {{item._ui.reviewState==='missing'?'missing':item._ui.reviewState==='uncertain'?'warn':'ok'}}">{{item._ui.stateBadge}}</text>
+            </view>
+            <view class="row" style="gap:18rpx;flex-shrink:0">
+              <button wx:if="{{item._ui && item._ui.reviewState==='ready'}}" class="text-button" style="font-size:22rpx" data-index="{{index}}" bindtap="toggleFoodExpand">收起</button>
+              <button class="text-button danger" style="font-size:22rpx" data-index="{{index}}" bindtap="removeFood" disabled="{{busy}}">移除</button>
+            </view>
           </view>
-        </picker>
-        <view class="date-chips">
-          <button wx:for="{{dayPresets}}" wx:for-item="d" wx:key="*this" class="date-chip" data-index="{{index}}" data-days="{{d}}" bindtap="quickFoodDate" disabled="{{busy}}">+{{d}}天</button>
-          <button wx:if="{{item.expiry}}" class="text-button" data-index="{{index}}" bindtap="clearFoodDate" disabled="{{busy}}">清除</button>
+
+          <view wx:if="{{item.receiptLine}}" class="receipt-quote">
+            <text>票面：{{item.receiptLine}}</text>
+            <text wx:if="{{item.name.length === 1}}" class="hint-tag" style="margin-left:8rpx">疑似漏字</text>
+          </view>
+          <view wx:if="{{item.countNote}}" class="count-note {{item._ui && item._ui.isUncertain ? 'warn' : ''}}">{{item.countNote}}</view>
+
+          <view wx:if="{{item.alternatives && item.alternatives.length}}" class="alt-banner">
+            <text>识别存在相近候选</text>
+            <button class="alt-switch-btn" hover-class="tap-hover" disabled="{{busy}}" data-index="{{index}}" data-name="{{item.alternatives[0]}}" bindtap="chooseAlternative">改为{{item.alternatives[0]}}</button>
+          </view>
+
+          <view class="label-row">
+            <view class="label">名称</view>
+            <text wx:if="{{item._ui && item._ui.missingName}}" class="req-tag">必填</text>
+            <text wx:elif="{{item._ui && item._ui.shortReceipt}}" class="hint-tag">请补全品名</text>
+          </view>
+          <input class="{{item._ui && item._ui.missingName ? 'input-missing' : (item._ui && item._ui.shortReceipt ? 'input-warn' : '')}}" value="{{item.name}}" maxlength="80" placeholder="填写或修改食材名称" data-index="{{index}}" data-field="name" bindinput="changeFood" disabled="{{busy}}"/>
+
+          <view class="field-grid">
+            <view class="field">
+              <view class="label-row">
+                <view class="label">数量</view>
+                <text wx:if="{{item._ui && item._ui.missingQty}}" class="req-tag">待填</text>
+              </view>
+              <view class="stepper {{item._ui && item._ui.missingQty ? 'is-missing' : ''}}">
+                <button class="step-btn" hover-class="tap-hover" data-index="{{index}}" data-delta="-1" bindtap="stepFoodQty" disabled="{{busy}}">−</button>
+                <input type="digit" value="{{item.quantity === null || item.quantity === undefined ? '' : item.quantity}}" placeholder="数量" data-index="{{index}}" data-field="quantity" bindinput="changeFood" disabled="{{busy}}"/>
+                <button class="step-btn plus" hover-class="tap-hover" data-index="{{index}}" data-delta="1" bindtap="stepFoodQty" disabled="{{busy}}">+</button>
+              </view>
+            </view>
+            <view class="field">
+              <view class="label-row">
+                <view class="label">单位</view>
+                <text wx:if="{{item._ui && item._ui.missingUnit}}" class="req-tag">必填</text>
+              </view>
+              <view class="unit-combo {{item._ui && item._ui.missingUnit ? 'is-missing' : ''}}">
+                <input placeholder="单位" value="{{item.unit}}" maxlength="12" data-index="{{index}}" data-field="unit" bindinput="changeFood" disabled="{{busy}}"/>
+                <picker range="{{units}}" data-index="{{index}}" bindchange="chooseUnit" disabled="{{busy}}">
+                  <view class="unit-trigger">选 ⌄</view>
+                </picker>
+              </view>
+            </view>
+          </view>
+
+          <view class="label">存放位置</view>
+          <view class="pill-row">
+            <button wx:for="{{locations}}" wx:for-item="loc" wx:key="*this" class="pill-btn {{item.location===loc?'active':''}}" data-index="{{index}}" data-location="{{loc}}" bindtap="pickFoodLocation" disabled="{{busy}}">{{loc}}</button>
+          </view>
+
+          <view class="label-row">
+            <view class="label">到期日期</view>
+            <text wx:if="{{item.expiry}}" class="ok-tag">已填</text>
+            <text wx:elif="{{item.source === 'estimate'}}" class="ok-tag">自动估算</text>
+            <text wx:else class="muted" style="font-size:21rpx">选填</text>
+          </view>
+          <picker mode="date" value="{{item.expiry}}" data-index="{{index}}" data-field="expiry" bindchange="changeFood" disabled="{{busy}}">
+            <view class="picker {{!item.expiry && item.source !== 'estimate' ? 'picker-warn' : ''}}">
+              {{item.expiry ? '指定到期日' : (item.source === 'estimate' ? '参考保质期估算' : '暂未填写到期日')}}
+              <text>{{item.expiry || (item.source === 'estimate' ? '入库自动填入' : '选择日期')}} ›</text>
+            </view>
+          </picker>
+          <view class="date-chips">
+            <button wx:for="{{dayPresets}}" wx:for-item="d" wx:key="*this" class="date-chip" data-index="{{index}}" data-days="{{d}}" bindtap="quickFoodDate" disabled="{{busy}}">+{{d}}天</button>
+            <button wx:if="{{item.expiry}}" class="text-button" style="font-size:22rpx" data-index="{{index}}" bindtap="clearFoodDate" disabled="{{busy}}">清除</button>
+            <button wx:elif="{{!item.expiry}}" class="text-button" style="font-size:22rpx" data-index="{{index}}" bindtap="toggleFoodEstimate" disabled="{{busy}}">{{item.source === 'estimate' ? '✓ 已开估算' : '按品类估算'}}</button>
+          </view>
         </view>
-        <view wx:if="{{!item.expiry}}" class="row" style="margin-top:2rpx">
-          <button class="text-button" data-index="{{index}}" bindtap="toggleFoodEstimate" disabled="{{busy}}">{{item.source === 'estimate' ? '✓ 已开启按品类估算（点击取消）' : '改为入库时按品类估算到期日'}}</button>
-        </view>
+      </block>
+    </block>
+  </block>
+
+  <button wx:if="{{!cloudEnabled && (!foods || !foods.length)}}" class="ghost-btn btn-tight" style="background:#FFFFFF" bindtap="manual" disabled="{{busy}}">改用手动添加</button>
+
+  <block wx:if="{{cloudEnabled}}">
+    <view class="group-caption">{{itemId ? '这份食材的附件' : '家庭照片与视频'}}</view>
+    <view wx:for="{{items}}" wx:key="id" class="panel" style="padding:22rpx 26rpx">
+      <view class="name">{{item.kind==='image'?'照片':'视频'}} · {{index+1}}</view>
+      <view class="row" style="margin-top:12rpx">
+        <button class="secondary field btn-tight" data-id="{{item.id}}" bindtap="view" disabled="{{busy}}">查看</button>
+        <button wx:if="{{item.kind==='image'}}" class="secondary field btn-tight" data-id="{{item.id}}" bindtap="recognize" disabled="{{busy}}">识别包装</button>
+        <button wx:if="{{item.kind==='image'}}" class="secondary field btn-tight" data-id="{{item.id}}" bindtap="recognizeFood" disabled="{{busy}}">识别食材</button>
+        <button class="text-button danger" data-id="{{item.id}}" bindtap="remove" disabled="{{busy}}">删除</button>
       </view>
-    </block>
-
-    <block wx:if="{{foods.length}}">
-      <checkbox-group bindchange="agreement"><label class="agreement"><checkbox value="checked" checked="{{confirmed}}" disabled="{{busy}}"/>我已核对以上 {{foods.length}} 项食材的名称、数量与日期</label></checkbox-group>
-      <view wx:if="{{foodSummary.missing}}" class="submit-hint">还有 {{foodSummary.missing}} 项缺少必填信息（已标红），补全后才可入库</view>
-      <view wx:elif="{{!confirmed}}" class="submit-hint warn">请先勾选上方「我已核对」确认框</view>
-      <button class="btn-tight" bindtap="useFoods" loading="{{busy}}" disabled="{{busy || !confirmed || foodSummary.missing > 0}}">确认入库 · {{foods.length}} 项</button>
-      <button class="secondary btn-tight" bindtap="reconcileFoods" disabled="{{busy}}">与现有库存盘点对账</button>
-    </block>
-  </view>
-
-  <button wx:if="{{!cloudEnabled}}" class="secondary" bindtap="manual" disabled="{{busy}}">手动添加食材</button>
-
-  <view wx:if="{{cloudEnabled}}" class="section-title">{{itemId?'这份食材的附件':'家庭照片与视频'}}</view>
-  <view wx:for="{{items}}" wx:key="id" class="panel">
-    <view class="name">{{item.kind==='image'?'照片':'视频'}} · {{index+1}}</view>
-    <view class="row">
-      <button class="secondary field" data-id="{{item.id}}" bindtap="view" disabled="{{busy}}">查看</button>
-      <button wx:if="{{item.kind==='image'}}" class="secondary field" data-id="{{item.id}}" bindtap="recognize" disabled="{{busy}}">识别包装</button>
-      <button wx:if="{{item.kind==='image'}}" class="secondary field" data-id="{{item.id}}" bindtap="recognizeFood" disabled="{{busy}}">识别食材</button>
-      <button class="text-button danger" data-id="{{item.id}}" bindtap="remove" disabled="{{busy}}">删除</button>
     </view>
+    <view wx:if="{{!items.length && !loading}}" class="panel empty">
+      <view class="muted">暂无已保存附件</view>
+    </view>
+  </block>
+</view>
+
+<view wx:if="{{foods && foods.length}}" class="float-bar">
+  <view class="heading" style="margin-bottom:10rpx">
+    <checkbox-group bindchange="agreement" style="margin:0">
+      <label class="agreement" style="font-size:24rpx">
+        <checkbox value="checked" checked="{{confirmed}}" color="#0E7C7B" disabled="{{busy}}"/>
+        我已核对以上 {{foods.length}} 项食材
+      </label>
+    </checkbox-group>
+    <text wx:if="{{foodSummary.missing}}" class="req-tag">缺 {{foodSummary.missing}} 项必填</text>
   </view>
-  <view wx:if="{{cloudEnabled && !items.length && !loading}}" class="detail">暂无已保存附件。可以先拍照或录一段视频。</view>
+  <button style="margin:0;height:84rpx;line-height:84rpx" hover-class="tap-hover" bindtap="useFoods" loading="{{busy}}" disabled="{{busy || !confirmed || foodSummary.missing > 0}}">确认入库 · {{foods.length}} 项</button>
+  <view class="float-bar-links">
+    <button class="text-button" style="font-size:23rpx;color:#6E6E73" bindtap="reconcileFoods" disabled="{{busy}}">与现有库存盘点对账 ›</button>
+  </view>
 </view>

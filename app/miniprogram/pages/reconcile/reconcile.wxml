@@ -1,134 +1,139 @@
 <view class="wrap">
   <view class="eyebrow">只做比对，确认后才改库存</view>
-  <view class="title">库存盘点对账</view>
-  <view class="sub">把刚拍到的或手数的食材与账面库存比对，快速发现新增、增多、减少和未拍到的批次。已自动应用家庭别名规则。</view>
-  <view class="row">
-    <button class="secondary field btn-tight" bindtap="openMedia" disabled="{{busy}}">拍照 / 视频扫拍</button>
-    <button class="secondary field btn-tight" bindtap="loadCurrent" disabled="{{busy}}">载入当前账面</button>
+  <view class="title">盘点对账</view>
+  <view class="sub">把拍到的或手数的食材与账面比对，自动应用家庭别名规则。</view>
+
+  <view class="row" style="margin-bottom:14rpx">
+    <button class="secondary field btn-tight" hover-class="tap-hover" bindtap="openMedia" disabled="{{busy}}">从扫拍导入</button>
+    <button class="ghost-btn field btn-tight" style="background:#FFFFFF" hover-class="tap-hover" bindtap="loadCurrent" disabled="{{busy}}">载入当前账面</button>
   </view>
-  <view wx:if="{{sourceHint}}" class="notice detail">{{sourceHint}}</view>
+
+  <view wx:if="{{sourceHint}}" class="notice">{{sourceHint}}</view>
   <view wx:if="{{error}}" class="error">{{error}}</view>
   <view wx:if="{{status}}" class="status-bar">{{status}}</view>
 
-  <view class="panel">
-    <view class="heading">
-      <view class="section-title">本次实盘清单（{{rows.length}}/50）</view>
-      <button class="text-button" bindtap="addRow" disabled="{{busy || rows.length>=50}}">＋ 加一项</button>
-    </view>
-    <view wx:if="{{rowSummary.missing}}" class="pill-summary" style="margin-bottom:8rpx">
-      <text class="stat-pill missing">待补全 {{rowSummary.missing}} 项</text>
-      <text class="stat-pill ok">已就绪 {{rowSummary.ready}} 项</text>
-    </view>
-
-    <view wx:for="{{rows}}" wx:key="index" class="state-card is-{{item._ui ? (item._ui.isMissing ? 'missing' : 'ready') : 'muted'}}">
-      <view class="heading">
-        <view class="row" style="gap:10rpx">
-          <view class="label" style="margin:0;font-weight:650">第 {{index+1}} 项</view>
-          <text wx:if="{{item._ui}}" class="badge {{item._ui.isMissing?'missing':'ok'}}">{{item._ui.isMissing?'待补全':'已就绪'}}</text>
-        </view>
-        <button class="text-button danger" data-index="{{index}}" bindtap="removeRow" disabled="{{busy}}">移除</button>
-      </view>
-
-      <view class="label-row">
-        <view class="label">名称</view>
-        <text wx:if="{{item._ui && item._ui.missingName}}" class="req-tag">必填</text>
-      </view>
-      <input class="{{item._ui && item._ui.missingName ? 'input-missing' : ''}}" value="{{item.name}}" data-index="{{index}}" data-field="name" bindinput="input" placeholder="食材名称，例如：番茄" maxlength="80" disabled="{{busy}}"/>
-
-      <view class="field-grid">
-        <view class="field">
-          <view class="label-row">
-            <view class="label">实盘数量（用完填 0）</view>
-            <text wx:if="{{item._ui && item._ui.missingQty}}" class="req-tag">待填</text>
-          </view>
-          <view class="stepper">
-            <button class="step-btn" hover-class="tap-hover" data-index="{{index}}" data-delta="-1" bindtap="stepQty" disabled="{{busy}}">−</button>
-            <input class="{{item._ui && item._ui.missingQty ? 'input-missing' : ''}}" type="digit" value="{{item.quantity}}" data-index="{{index}}" data-field="quantity" bindinput="input" placeholder="数量" disabled="{{busy}}"/>
-            <button class="step-btn plus" hover-class="tap-hover" data-index="{{index}}" data-delta="1" bindtap="stepQty" disabled="{{busy}}">+</button>
-          </view>
-        </view>
-        <view class="field">
-          <view class="label-row">
-            <view class="label">单位</view>
-            <text wx:if="{{item._ui && item._ui.missingUnit}}" class="req-tag">必填</text>
-          </view>
-          <view class="unit-combo">
-            <input class="{{item._ui && item._ui.missingUnit ? 'input-missing' : ''}}" value="{{item.unit}}" data-index="{{index}}" data-field="unit" bindinput="input" placeholder="单位" maxlength="12" disabled="{{busy}}"/>
-            <picker range="{{units}}" data-index="{{index}}" bindchange="chooseUnit" disabled="{{busy}}">
-              <view class="unit-trigger">选 ▾</view>
-            </picker>
-          </view>
-        </view>
-      </view>
-    </view>
-
-    <view wx:if="{{rowSummary.missing}}" class="submit-hint">有 {{rowSummary.missing}} 项未填完整（已标红），请补全或移除空行</view>
-    <button class="btn-tight" bindtap="compare" loading="{{busy}}" disabled="{{busy}}">开始比对库存</button>
+  <view class="group-caption">
+    <text>本次实盘清单（{{rows.length}}/50）</text>
+    <button class="text-button" style="font-size:23rpx" bindtap="addRow" disabled="{{busy || rows.length>=50}}">＋ 加一项</button>
   </view>
+
+  <view wx:for="{{rows}}" wx:key="index" class="state-card is-{{item._ui ? (item._ui.isMissing ? 'missing' : 'ready') : 'muted'}}">
+    <view class="heading">
+      <view class="row" style="gap:10rpx;justify-content:flex-start">
+        <view class="name">{{item.name || ('第 ' + (index+1) + ' 项')}}</view>
+        <text wx:if="{{item._ui}}" class="badge {{item._ui.isMissing?'missing':'ok'}}">{{item._ui.isMissing?'待补全':'已就绪'}}</text>
+      </view>
+      <button class="text-button danger" style="font-size:22rpx" data-index="{{index}}" bindtap="removeRow" disabled="{{busy}}">移除</button>
+    </view>
+
+    <view class="label-row">
+      <view class="label">名称</view>
+      <text wx:if="{{item._ui && item._ui.missingName}}" class="req-tag">必填</text>
+    </view>
+    <input class="{{item._ui && item._ui.missingName ? 'input-missing' : ''}}" value="{{item.name}}" data-index="{{index}}" data-field="name" bindinput="input" placeholder="食材名称，例如：番茄" maxlength="80" disabled="{{busy}}"/>
+
+    <view class="field-grid">
+      <view class="field">
+        <view class="label-row">
+          <view class="label">实盘数量（用完填 0）</view>
+          <text wx:if="{{item._ui && item._ui.missingQty}}" class="req-tag">待填</text>
+        </view>
+        <view class="stepper {{item._ui && item._ui.missingQty ? 'is-missing' : ''}}">
+          <button class="step-btn" hover-class="tap-hover" data-index="{{index}}" data-delta="-1" bindtap="stepQty" disabled="{{busy}}">−</button>
+          <input type="digit" value="{{item.quantity}}" data-index="{{index}}" data-field="quantity" bindinput="input" placeholder="数量" disabled="{{busy}}"/>
+          <button class="step-btn plus" hover-class="tap-hover" data-index="{{index}}" data-delta="1" bindtap="stepQty" disabled="{{busy}}">+</button>
+        </view>
+      </view>
+      <view class="field">
+        <view class="label-row">
+          <view class="label">单位</view>
+          <text wx:if="{{item._ui && item._ui.missingUnit}}" class="req-tag">必填</text>
+        </view>
+        <view class="unit-combo {{item._ui && item._ui.missingUnit ? 'is-missing' : ''}}">
+          <input value="{{item.unit}}" data-index="{{index}}" data-field="unit" bindinput="input" placeholder="单位" maxlength="12" disabled="{{busy}}"/>
+          <picker range="{{units}}" data-index="{{index}}" bindchange="chooseUnit" disabled="{{busy}}">
+            <view class="unit-trigger">选 ⌄</view>
+          </picker>
+        </view>
+      </view>
+    </view>
+  </view>
+
+  <view wx:if="{{rowSummary.missing}}" class="submit-hint" style="margin-top:12rpx">有 {{rowSummary.missing}} 项未填完整（已标红）</view>
+  <button hover-class="tap-hover" bindtap="compare" loading="{{busy}}" disabled="{{busy}}">开始比对库存</button>
 
   <block wx:if="{{result}}">
     <view class="panel">
       <view class="section-title">比对概览</view>
-      <view class="summary">
-        <view><text class="stat">{{result.summary.same}}</text><text>一致</text></view>
-        <view><text class="stat warning">{{result.summary.more}}</text><text>增多</text></view>
-        <view><text class="stat danger">{{result.summary.less}}</text><text>减少</text></view>
-        <view><text class="stat">{{result.summary.new}}</text><text>新增</text></view>
-        <view><text class="stat">{{result.summary.unmentioned}}</text><text>未提及</text></view>
+      <view class="summary" style="margin:18rpx 0 8rpx">
+        <view><text class="stat" style="font-size:38rpx">{{result.summary.same}}</text><text>一致</text></view>
+        <view><text class="stat warning" style="font-size:38rpx">{{result.summary.more}}</text><text>增多</text></view>
+        <view><text class="stat danger" style="font-size:38rpx">{{result.summary.less}}</text><text>减少</text></view>
+        <view><text class="stat" style="font-size:38rpx;color:#0E7C7B">{{result.summary.new}}</text><text>新增</text></view>
+        <view><text class="stat" style="font-size:38rpx;color:#8E8E93">{{result.summary.unmentioned}}</text><text>未提及</text></view>
       </view>
-      <view class="detail">{{result.note}}</view>
+      <view class="muted" style="text-align:center;font-size:21rpx">{{result.note}}</view>
     </view>
 
-    <view wx:if="{{result.groups.length}}" class="panel">
-      <view class="section-title">已匹配库存（{{result.groups.length}}）</view>
+    <block wx:if="{{result.groups.length}}">
+      <view class="group-caption">已匹配库存（{{result.groups.length}}）</view>
       <view wx:for="{{result.groups}}" wx:key="key" class="state-card is-{{item.status==='same'?'muted':item.status==='more'?'uncertain':'missing'}}">
         <view class="heading">
           <view class="name food-name">{{item.name}} <text class="muted">({{item.unit}})</text></view>
           <text class="badge {{item.status==='same'?'ok':item.status==='more'?'warn':'missing'}}">{{item.statusText}} {{item.status==='same'?'':item.deltaText}}</text>
         </view>
-        <view class="detail">账面 {{item.currentQuantity}} {{item.unit}} → 实盘 {{item.inputQuantity}} {{item.unit}}（{{item.batches.length}} 批）</view>
-        <view wx:if="{{doneKeys[item.key]}}" class="ok-tag" style="display:inline-block">✓ 已完成盘点更新</view>
+        <view class="detail num">账面 {{item.currentQuantity}} → 实盘 {{item.inputQuantity}} {{item.unit}}（{{item.batches.length}} 批）</view>
+        <text wx:if="{{doneKeys[item.key]}}" class="ok-tag">已完成盘点更新</text>
         <button wx:elif="{{item.status!=='same' && item.batches.length===1}}" class="secondary btn-tight" data-index="{{index}}" bindtap="applyGroup" disabled="{{busy}}">按实盘更新为 {{item.inputQuantity}} {{item.unit}}</button>
         <block wx:elif="{{item.status!=='same' && item.batches.length>1}}">
-          <view class="detail">存在多个批次，请点选具体批次调整：</view>
           <view wx:for="{{item.batches}}" wx:for-item="b" wx:key="itemId" class="heading batch-line">
-            <view class="detail">{{b.location}} · {{b.quantity}} {{item.unit}} · {{b.expiry || '无日期'}}</view>
+            <view class="muted num">{{b.location}} · {{b.quantity}} {{item.unit}} · {{b.expiry || '无日期'}}</view>
             <button class="text-button" data-id="{{b.itemId}}" bindtap="openDetail">去调整 ›</button>
           </view>
         </block>
       </view>
-    </view>
+    </block>
 
-    <view wx:if="{{result.newGroups.length}}" class="panel">
-      <view class="heading">
-        <view class="section-title">新增食材（{{result.newGroups.length}}）</view>
-        <button class="text-button" bindtap="addAllNew" disabled="{{busy}}">全部入库</button>
+    <block wx:if="{{result.newGroups.length}}">
+      <view class="group-caption">
+        <text>新增食材（{{result.newGroups.length}}）</text>
+        <button class="text-button" style="font-size:23rpx" bindtap="addAllNew" disabled="{{busy}}">全部入库</button>
       </view>
       <view wx:for="{{result.newGroups}}" wx:key="key" class="state-card is-ready">
         <view class="heading">
           <view class="name food-name">{{item.name}}</view>
           <view class="quantity">{{item.inputQuantity}} <text class="muted">{{item.unit}}</text></view>
         </view>
-        <view wx:if="{{doneKeys[item.key]}}" class="ok-tag" style="display:inline-block">✓ 已加入库存</view>
-        <button wx:elif="{{item.inputQuantity>0}}" class="secondary btn-tight" data-index="{{index}}" bindtap="addNewItem" disabled="{{busy}}">加入冰箱库存</button>
-        <view wx:else class="detail">数量为 0，无需新增入库。</view>
+        <text wx:if="{{doneKeys[item.key]}}" class="ok-tag">已加入库存</text>
+        <button wx:elif="{{item.inputQuantity>0}}" class="secondary btn-tight" style="margin-top:14rpx" data-index="{{index}}" bindtap="addNewItem" disabled="{{busy}}">加入冰箱库存</button>
+        <view wx:else class="muted" style="margin-top:8rpx">数量为 0，无需入库。</view>
       </view>
-    </view>
+    </block>
 
-    <view wx:if="{{result.unmentioned.length}}" class="panel">
-      <view class="section-title">账面有但本次未提及（{{result.unmentioned.length}}）</view>
-      <view class="detail">可能是没拍到该层，也可能是已经吃完。不会自动扣减，请逐批核对：</view>
-      <view wx:for="{{result.unmentioned}}" wx:key="key" class="state-card is-uncertain">
-        <view class="name food-name">{{item.name}} · 共 {{item.quantity}} {{item.unit}}</view>
-        <view wx:for="{{item.batches}}" wx:for-item="b" wx:key="itemId" class="heading batch-line">
-          <view class="detail">{{b.location}} · {{b.quantity}} {{item.unit}} · {{b.expiry || '无日期'}}</view>
-          <view wx:if="{{doneKeys['batch_'+b.itemId]}}" class="ok-tag">✓ 已归零</view>
-          <view wx:else class="row">
-            <button class="text-button" data-id="{{b.itemId}}" bindtap="openDetail">查看</button>
-            <button class="text-button danger" data-item-id="{{b.itemId}}" data-name="{{b.name}}" data-unit="{{item.unit}}" data-qty="{{b.quantity}}" bindtap="clearUnmentioned" disabled="{{busy}}">标记用完</button>
-          </view>
+    <block wx:if="{{result.unmentioned.length}}">
+      <view class="group-caption">
+        <text>账面有但未提及（{{result.unmentioned.length}}）</text>
+        <button class="text-button" style="font-size:23rpx" bindtap="toggleUnmentioned">{{showUnmentioned ? '收起 ⌃' : '展开核对 ⌄'}}</button>
+      </view>
+      <view wx:if="{{!showUnmentioned}}" class="panel" style="padding:22rpx 26rpx" hover-class="tap-hover" bindtap="toggleUnmentioned">
+        <view class="heading">
+          <view class="muted" style="font-size:24rpx">若本次仅扫拍了部分货架可忽略；点击展开逐批核对</view>
+          <text class="muted">⌄</text>
         </view>
       </view>
-    </view>
+      <block wx:else>
+        <view wx:for="{{result.unmentioned}}" wx:key="key" class="state-card is-uncertain">
+          <view class="name food-name">{{item.name}} · 共 {{item.quantity}} {{item.unit}}</view>
+          <view wx:for="{{item.batches}}" wx:for-item="b" wx:key="itemId" class="heading batch-line">
+            <view class="muted num">{{b.location}} · {{b.quantity}} {{item.unit}} · {{b.expiry || '无日期'}}</view>
+            <text wx:if="{{doneKeys['batch_'+b.itemId]}}" class="ok-tag">已归零</text>
+            <view wx:else class="row" style="gap:18rpx">
+              <button class="text-button" data-id="{{b.itemId}}" bindtap="openDetail">查看</button>
+              <button class="text-button danger" data-item-id="{{b.itemId}}" data-name="{{b.name}}" data-unit="{{item.unit}}" data-qty="{{b.quantity}}" bindtap="clearUnmentioned" disabled="{{busy}}">标记用完</button>
+            </view>
+          </view>
+        </view>
+      </block>
+    </block>
   </block>
 </view>

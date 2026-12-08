@@ -1,22 +1,19 @@
 <view class="wrap">
   <view class="eyebrow">{{home.name || '一家人的食材账本'}}</view>
-  <view class="heading">
+  <view class="heading" style="margin-bottom:14rpx">
     <view class="title">我的冰箱</view>
-    <button class="small" hover-class="tap-hover" bindtap="add">＋ 手动添加</button>
+    <button class="icon-circle-btn" hover-class="tap-hover" bindtap="add" aria-label="手动添加">＋</button>
   </view>
+
   <view wx:if="{{error}}" class="error">{{error}}</view>
-  <view wx:if="{{loading}}" class="detail">正在同步…</view>
-  <button wx:if="{{error}}" class="secondary" bindtap="refresh">重新同步</button>
+  <view wx:if="{{loading && !items.length}}" class="detail">正在同步…</view>
+  <button wx:if="{{error}}" class="secondary btn-tight" bindtap="refresh">重新同步</button>
 
-  <view class="fridge-preview">
-    <view class="fridge-heading">食材分区<text>{{items.length}} 批在库</text></view>
-    <button wx:for="{{zones}}" wx:key="name" class="zone {{filter===item.name?'selected':''}}" hover-class="tap-hover" data-name="{{item.name}}" bindtap="filter">
-      <text>{{item.name}}</text>
-      <view><text class="count">{{item.count}}</text><text class="muted"> 批 ›</text></view>
-    </button>
+  <view class="seg-track" wx:if="{{zones.length}}">
+    <button wx:for="{{zones}}" wx:key="name" class="{{filter===item.name?'active':''}}" data-name="{{item.name}}" bindtap="filter">{{item.name}} {{item.count}}</button>
   </view>
 
-  <view class="summary stat-grid">
+  <view class="summary">
     <view class="stat-card {{urgentOnly?'active':''}}" hover-class="tap-hover" bindtap="tapUrgent">
       <text class="stat warning">{{urgent}}</text>
       <text>3 天内到期</text>
@@ -31,87 +28,120 @@
     </view>
   </view>
 
-  <view class="panel" style="padding:22rpx">
-    <view class="section-title">快捷功能</view>
-    <view class="quick-grid">
-      <button class="quick-tile primary-tile" hover-class="tap-hover" bindtap="media">
-        <text class="quick-icon">📷</text>
-        <text class="quick-title">拍照 / 扫拍识别</text>
-        <text class="quick-sub">照片 · 小票 · 视频</text>
-      </button>
-      <button class="quick-tile" hover-class="tap-hover" bindtap="reconcile">
-        <text class="quick-icon">📋</text>
-        <text class="quick-title">库存盘点对账</text>
-        <text class="quick-sub">比对账面与实盘</text>
-      </button>
-      <button class="quick-tile" hover-class="tap-hover" bindtap="today">
-        <text class="quick-icon">⏰</text>
-        <text class="quick-title">今日待办</text>
-        <text class="quick-sub">临期与待买清单</text>
-      </button>
-      <button class="quick-tile" hover-class="tap-hover" bindtap="recipes">
-        <text class="quick-icon">🍳</text>
-        <text class="quick-title">做什么菜</text>
-        <text class="quick-sub">按库存匹配菜谱</text>
-      </button>
-      <button class="quick-tile" hover-class="tap-hover" bindtap="reports">
-        <text class="quick-icon">📊</text>
-        <text class="quick-title">周报 / 月报</text>
-        <text class="quick-sub">消耗与浪费统计</text>
-      </button>
-      <button class="quick-tile" hover-class="tap-hover" bindtap="reminders">
-        <text class="quick-icon">🔔</text>
-        <text class="quick-title">到期提醒</text>
-        <text class="quick-sub">微信订阅通知</text>
-      </button>
-    </view>
+  <view class="hero-actions">
+    <button class="hero-card primary" hover-class="tap-hover" bindtap="media">
+      <image src="/images/ico-camera-white.png" mode="aspectFit" class="hero-card-icon"/>
+      <view>
+        <text class="hero-card-title">扫拍识别</text>
+        <text class="hero-card-sub">照片 · 小票 · 视频</text>
+      </view>
+    </button>
+    <button class="hero-card" hover-class="tap-hover" bindtap="reconcile">
+      <image src="/images/ico-reconcile.png" mode="aspectFit" class="hero-card-icon"/>
+      <view>
+        <text class="hero-card-title">盘点对账</text>
+        <text class="hero-card-sub">账面比对</text>
+      </view>
+    </button>
+  </view>
+
+  <view class="micro-nav">
+    <button class="micro-pill" hover-class="tap-hover" bindtap="today">
+      <image src="/images/ico-todo.png" mode="aspectFit" class="micro-pill-icon"/>
+      <text class="micro-pill-text">待办</text>
+    </button>
+    <button class="micro-pill" hover-class="tap-hover" bindtap="recipes">
+      <image src="/images/ico-recipes.png" mode="aspectFit" class="micro-pill-icon"/>
+      <text class="micro-pill-text">菜谱</text>
+    </button>
+    <button class="micro-pill" hover-class="tap-hover" bindtap="reports">
+      <image src="/images/ico-reports.png" mode="aspectFit" class="micro-pill-icon"/>
+      <text class="micro-pill-text">周报</text>
+    </button>
+    <button class="micro-pill" hover-class="tap-hover" bindtap="reminders">
+      <image src="/images/ico-bell.png" mode="aspectFit" class="micro-pill-icon"/>
+      <text class="micro-pill-text">提醒</text>
+    </button>
   </view>
 
   <view id="inventory-list" class="search-wrap">
-    <input value="{{query}}" placeholder="搜索食材名称" bindinput="search"/>
+    <image src="/images/ico-search.png" mode="aspectFit" class="search-icon"/>
+    <input value="{{query}}" placeholder="搜索食材" bindinput="search"/>
     <button wx:if="{{query}}" class="search-clear" bindtap="clearSearch">×</button>
   </view>
 
-  <view class="heading">
+  <view class="heading" style="margin:6rpx 6rpx 10rpx">
     <view class="section-title">{{filter}}食材 · {{visible.length}}</view>
-    <button class="chip {{urgentOnly?'active':''}}" bindtap="urgent">{{urgentOnly?'✓ ':''}}仅看临期/过期</button>
-  </view>
-  <view class="sort-bar">
-    <text class="muted">排序：</text>
-    <button class="chip {{sortBy==='expiry'?'active':''}}" data-sort="expiry" bindtap="setSort">到期优先</button>
-    <button class="chip {{sortBy==='recent'?'active':''}}" data-sort="recent" bindtap="setSort">最近入库</button>
-    <button class="chip {{sortBy==='name'?'active':''}}" data-sort="name" bindtap="setSort">按名称</button>
-    <button wx:if="{{expiredOnly}}" class="chip active" bindtap="tapExpired">✓ 仅已过期 ×</button>
+    <view class="row" style="gap:10rpx">
+      <button wx:if="{{urgentOnly}}" class="chip active" bindtap="urgent">临期 ×</button>
+      <button wx:if="{{expiredOnly}}" class="chip active" bindtap="tapExpired">已过期 ×</button>
+      <picker range="{{sortLabels}}" value="{{sortIndex}}" bindchange="pickSort">
+        <view class="muted" style="font-size:24rpx;color:#0E7C7B;font-weight:500">{{sortLabel}} ⌄</view>
+      </picker>
+    </view>
   </view>
 
-  <view class="panel band-card {{item.band}}" hover-class="tap-hover" wx:for="{{visible}}" wx:key="id" data-id="{{item.id}}" bindtap="detail">
-    <view class="heading" style="gap:10rpx">
-      <view class="name food-name">{{item.name}}</view>
-      <text class="badge {{item.band}}">{{item.label}}</text>
-    </view>
-    <view class="detail" style="margin:8rpx 0 0">
-      {{item.location}} ·
-      <text wx:if="{{item.expiry}}">{{item.expiry}}{{item.source==='estimate'?'（估算）':''}}</text>
-      <text wx:else class="hint-tag">日期待补</text>
-    </view>
-    <view class="heading" style="margin-top:14rpx;padding-top:12rpx;border-top:1rpx solid #edf2f6">
-      <view class="quantity">{{item.quantity}} <text class="muted">{{item.unit}}</text></view>
-      <view class="row" style="gap:16rpx">
-        <button class="quick-consume {{item.canStepOne?'':'last-one'}}" hover-class="tap-hover" data-id="{{item.id}}" catchtap="quickConsume" disabled="{{busy || loading}}">{{item.canStepOne ? '−1 ' + item.unit : '吃完'}}</button>
-        <text class="muted">详情 ›</text>
+  <view wx:if="{{visible.length}}" class="inset-group">
+    <view class="inset-row with-bar" hover-class="tap-hover" wx:for="{{visible}}" wx:key="id" data-id="{{item.id}}" bindtap="detail">
+      <view class="vbar {{item.band}}"></view>
+      <view class="item-main">
+        <view class="name food-name">{{item.name}}</view>
+        <view class="muted" style="margin-top:4rpx;font-size:22rpx">
+          {{item.location}} ·
+          <text style="color:{{item.expiryTone==='danger'?'#D70015':item.expiryTone==='warn'?'#B25E00':'#8E8E93'}}">{{item.expiryText}}</text>
+        </view>
+      </view>
+      <view class="row-right">
+        <view class="quantity" style="font-size:29rpx">{{item.quantity}} <text class="muted">{{item.unit}}</text></view>
+        <button class="quick-consume" hover-class="tap-hover" data-id="{{item.id}}" catchtap="quickConsume" disabled="{{busy || loading}}">消耗</button>
       </view>
     </view>
   </view>
 
-  <view wx:if="{{!loading && !visible.length}}" class="panel empty">
-    <view class="empty-icon">🧊</view>
-    <view class="name">{{items.length?'没有匹配的食材':'还没有食材记录'}}</view>
-    <view class="detail">{{items.length?'试试更换分区、取消筛选或清空搜索关键词。':'可以拍照/扫拍快速入库，或手动添加第一份食材。'}}</view>
-    <button wx:if="{{items.length}}" class="secondary" bindtap="clear">清除全部筛选</button>
-    <view wx:else class="row">
-      <button class="field" bindtap="media">拍照 / 扫拍</button>
-      <button class="field secondary" bindtap="add">手动添加</button>
+  <view wx:elif="{{!loading}}" class="panel empty">
+    <view class="name">{{items.length ? '没有匹配的食材' : '冰箱还是空的'}}</view>
+    <view class="detail">{{items.length ? '试试切换分区、取消筛选或清空搜索词。' : '拍照、拍小票或录一段视频，快速整理冰箱。'}}</view>
+    <button wx:if="{{items.length}}" class="secondary btn-tight" bindtap="clear">清除筛选</button>
+    <view wx:else class="row" style="margin-top:16rpx">
+      <button class="field btn-tight" bindtap="media">扫拍识别</button>
+      <button class="field secondary btn-tight" bindtap="add">手动添加</button>
     </view>
   </view>
-  <view class="footnote detail">日期用于库存管理，请结合包装与实际状态判断食材是否可食用。</view>
+
+  <view class="footnote">日期用于库存管理，请结合包装与实际状态判断食材是否可食用。</view>
+</view>
+
+<view wx:if="{{consumeTarget}}" class="sheet-mask" bindtap="closeConsume">
+  <view class="sheet-card" catchtap="noop">
+    <view class="sheet-handle"></view>
+    <view class="heading">
+      <view>
+        <view class="name" style="font-size:34rpx">消耗「{{consumeTarget.name}}」</view>
+        <view class="muted num" style="margin-top:4rpx;font-size:23rpx">当前库存 {{consumeTarget.quantity}} {{consumeTarget.unit}}</view>
+      </view>
+      <button class="text-button" style="color:#6E6E73" bindtap="closeConsume" disabled="{{busy}}">取消</button>
+    </view>
+
+    <view class="sheet-input-wrap {{consumeError ? 'is-error' : ''}}">
+      <input type="digit" focus="{{true}}" cursor-spacing="180" confirm-type="done" value="{{consumeQty}}" placeholder="输入本次消耗数量" bindinput="inputConsume" bindconfirm="confirmConsume" disabled="{{busy}}"/>
+      <text class="sheet-unit">{{consumeTarget.unit}}</text>
+    </view>
+    <view wx:if="{{consumeError}}" class="submit-hint" style="text-align:left;margin:4rpx 4rpx 8rpx">{{consumeError}}</view>
+
+    <view class="date-chips" style="margin:12rpx 0 18rpx">
+      <text class="muted" style="font-size:22rpx">快捷填入：</text>
+      <button wx:if="{{consumeTarget.quantity > 1 && consumeTarget.unit !== 'g' && consumeTarget.unit !== 'mL'}}" class="date-chip" data-value="1" bindtap="fillConsume" disabled="{{busy}}">1 {{consumeTarget.unit}}</button>
+      <button wx:if="{{consumeHalf}}" class="date-chip" data-value="{{consumeHalf}}" bindtap="fillConsume" disabled="{{busy}}">一半 ({{consumeHalf}})</button>
+      <button class="date-chip" data-value="{{consumeTarget.quantity}}" bindtap="fillConsume" disabled="{{busy}}">全部 ({{consumeTarget.quantity}})</button>
+    </view>
+
+    <checkbox-group wx:if="{{consumeWillClear}}" bindchange="toggleConsumeShop" style="margin:0 0 18rpx">
+      <label class="agreement" style="font-size:24rpx;color:#0E7C7B">
+        <checkbox value="add" checked="{{consumeAddShop}}" color="#0E7C7B" disabled="{{busy}}"/>
+        用完后顺手加入采购清单
+      </label>
+    </checkbox-group>
+
+    <button style="margin:0" hover-class="tap-hover" bindtap="confirmConsume" loading="{{busy}}" disabled="{{busy || !consumeQty || !!consumeError}}">确认消耗</button>
+  </view>
 </view>

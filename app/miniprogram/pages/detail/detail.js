@@ -23,6 +23,11 @@ Page({
     sources: ['手动填写', '包装标注', '自行估算'],
     sourceLabels: { manual: '手动填写', label: '包装标注', estimate: '自行估算' },
     dayPresets: [3, 7, 14, 30],
+    sheetKind: '',
+    sheetQty: '',
+    sheetError: '',
+    sheetWillClear: false,
+    sheetAddShop: false,
   },
   media() { wx.navigateTo({ url: '/pages/media/media?itemId=' + encodeURIComponent(this.id) }); },
   onLoad(q) { this.id = q.id; },
@@ -103,19 +108,80 @@ Page({
     });
   },
   change(e) {
+    if (!this.data.item || this.data.busy || this.data.loading) return;
     const kind = e.currentTarget.dataset.kind;
-    wx.showModal({
-      title: kind === '盘点' ? '当前剩余数量' : '本次' + kind + '数量',
-      editable: true,
-      placeholderText: '当前 ' + this.data.item.quantity + ' ' + this.data.item.unit,
-      success: r => {
-        if (!r.confirm) return;
-        api.run(this, async () => {
-          await api.write('item.change', { id: this.id, version: this.data.item.version, kind, quantity: r.content });
-          wx.showToast({ title: '已记录' });
-          wx.navigateBack();
-        });
-      },
+    this.setData({ sheetKind: kind, sheetQty: '', sheetError: '', sheetWillClear: false, sheetAddShop: false });
+  },
+  noop() {},
+  closeSheet() {
+    if (this.data.busy) return;
+    this.setData({ sheetKind: '', sheetQty: '', sheetError: '', sheetWillClear: false, sheetAddShop: false });
+  },
+  validateSheet(raw, kind) {
+    const item = this.data.item;
+    if (!item || !kind) return '';
+    const trimmed = String(raw == null ? '' : raw).trim();
+    if (!trimmed) return '';
+    const n = Number(trimmed);
+    if (kind === '盘点') {
+      if (!Number.isFinite(n) || n < 0) return '请输入不小于 0 的剩余数量';
+      return '';
+    }
+    if (!Number.isFinite(n) || n <= 0) return '请输入大于 0 的' + kind + '数量';
+    if (n > Number(item.quantity)) return '不能超过当前库存 ' + item.quantity + ' ' + item.unit;
+    return '';
+  },
+  applySheetValue(val) {
+    const kind = this.data.sheetKind;
+    const item = this.data.item;
+    const err = this.validateSheet(val, kind);
+    const trimmed = String(val == null ? '' : val).trim();
+    const n = Number(trimmed);
+    const willClear = Boolean(item && !err && trimmed !== '' && (kind === '盘点' ? n === 0 : n >= Number(item.quantity)));
+    this.setData({ sheetQty: val, sheetError: err, sheetWillClear: willClear, ...(willClear ? {} : { sheetAddShop: false }) });
+  },
+  inputSheet(e) { this.applySheetValue(e.detail.value); },
+  fillSheet(e) { this.applySheetValue(String(e.currentTarget.dataset.value ?? '')); },
+  toggleSheetShop(e) { this.setData({ sheetAddShop: e.detail.value.includes('add') }); },
+  confirmSheet() {
+    const item = this.data.item;
+    const kind = this.data.sheetKind;
+    if (!item || !kind || this.data.busy || this.data.loading) return;
+    const trimmed = String(this.data.sheetQty == null ? '' : this.data.sheetQty).trim();
+    if (!trimmed) {
+      this.setData({ sheetError: kind === '盘点' ? '请输入当前剩余数量' : '请输入本次' + kind + '数量' });
+      return;
+    }
+    const err = this.validateSheet(trimmed, kind);
+    if (err) {
+      this.setData({ sheetError: err });
+      return;
+    }
+    const amount = Number(trimmed);
+    const cleared = kind === '盘点' ? amount === 0 : amount >= Number(item.quantity);
+    const addShop = cleared && this.data.sheetAddShop;
+    return api.run(this, async () => {
+      await api.write('item.change', { id: this.id, version: item.version, kind, quantity: amount });
+      let addedShop = false;
+      if (addShop) {
+        const snap = await api.call('snapshot');
+        const exists = (snap.shopping || []).some(row => !row.done && row.name === item.name);
+        if (!exists) {
+          await api.write('shopping.add', { name: item.name });
+          addedShop = true;
+        }
+      }
+      this.setData({ sheetKind: '', sheetQty: '', sheetError: '', sheetWillClear: false, sheetAddShop: false });
+      const msg = addedShop
+        ? '已归零并加入采购'
+        : cleared
+          ? '已移出在库列表'
+          : kind === '盘点'
+            ? '已盘点为 ' + amount + ' ' + item.unit
+            : '已' + kind + ' ' + amount + ' ' + item.unit;
+      wx.showToast({ title: msg, icon: 'none' });
+      if (cleared) wx.navigateBack();
+      else await this.fetch();
     });
   },
 });

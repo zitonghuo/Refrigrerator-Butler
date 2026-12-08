@@ -11,7 +11,7 @@
     <view class="label">原名称（如：西红柿）</view>
     <input value="{{from}}" data-field="from" bindinput="input" placeholder="输入识别名或别名" maxlength="80" disabled="{{busy}}"/>
     <view class="label">统一为（如：番茄）</view>
-    <input value="{{to}}" data-field="to" bindinput="input" placeholder="输入规范名称" maxlength="80" disabled="{{busy}}"/>
+    <input confirm-type="done" value="{{to}}" data-field="to" bindinput="input" bindconfirm="add" placeholder="输入规范名称" maxlength="80" disabled="{{busy}}"/>
     <button bindtap="add" loading="{{busy}}" disabled="{{busy || loading}}">保存规则</button>
     <view class="detail">最多保存 {{limit}} 条，超出时自动替换最早更新的规则；自动拦截循环映射。</view>
   </view>

@@ -16,10 +16,28 @@ Page({
     const packed = typeof summarizeFoods === 'function'
       ? summarizeFoods(ordered)
       : { foods: ordered, summary: { total: ordered.length, missing: 0, uncertain: 0, ready: ordered.length, attention: 0, noDate: 0 } };
+    const decorated = packed.foods.map(row => {
+      const state = row._ui ? row._ui.reviewState : 'ready';
+      const defaultOpen = state !== 'ready';
+      const open = sort ? defaultOpen : (row._expanded !== undefined ? row._expanded : defaultOpen);
+      return { ...row, _expanded: open };
+    });
     const nextAttentionOnly = packed.summary.attention > 0
       ? (extra.attentionOnly !== undefined ? extra.attentionOnly : this.data.attentionOnly)
       : false;
-    this.setData({ ...extra, foods: packed.foods, foodSummary: packed.summary, attentionOnly: nextAttentionOnly });
+    this.setData({ ...extra, foods: decorated, foodSummary: packed.summary, attentionOnly: nextAttentionOnly });
+  },
+  toggleFoodExpand(e) {
+    const index = Number(e.currentTarget.dataset.index);
+    const list = (this.data.foods || []).map((row, i) => i === index ? { ...row, _expanded: !row._expanded } : row);
+    this.setFoods(list);
+  },
+  collapseReadyFoods() {
+    const list = (this.data.foods || []).map(row => ({
+      ...row,
+      _expanded: row._ui ? row._ui.reviewState !== 'ready' : false,
+    }));
+    this.setFoods(list);
   },
   toggleAttentionOnly() {
     this.setData({ attentionOnly: !this.data.attentionOnly });
@@ -38,7 +56,7 @@ Page({
     const index = Number(e.currentTarget.dataset.index);
     const delta = Number(e.currentTarget.dataset.delta);
     if (typeof stepQuantity !== 'function') return;
-    const list = (this.data.foods || []).map((row, i) => i === index ? { ...row, quantity: stepQuantity(row.quantity, delta, 1) } : row);
+    const list = (this.data.foods || []).map((row, i) => i === index ? { ...row, quantity: stepQuantity(row.quantity, delta, 1, row.unit) } : row);
     this.setFoods(list, { confirmed: false, error: '' });
   },
   quickFoodDate(e) {
