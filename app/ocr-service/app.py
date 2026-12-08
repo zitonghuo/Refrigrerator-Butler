@@ -19,11 +19,36 @@ from PIL import Image, ImageOps
 from receipt import cluster_boxes_to_lines, parse_receipt_lines, prepare_receipt_slices
 
 MAX_BYTES = 4 * 1024 * 1024
+DEFAULT_MAX_QUEUE = 4
+DEFAULT_QUEUE_TIMEOUT_SEC = 8.0
 Image.MAX_IMAGE_PIXELS = 16_000_000
 lock = asyncio.Lock()
+_in_flight = 0
 engine: Any = None
 backend_name = "uninitialized"
 rec_type = os.environ.get("OCR_REC_TYPE", "mobile").strip().lower() or "mobile"
+
+
+def _max_queue() -> int:
+    raw = os.environ.get("OCR_MAX_QUEUE", "").strip()
+    if not raw:
+        return DEFAULT_MAX_QUEUE
+    try:
+        value = int(raw)
+    except ValueError:
+        return DEFAULT_MAX_QUEUE
+    return max(1, min(64, value))
+
+
+def _queue_timeout() -> float:
+    raw = os.environ.get("OCR_QUEUE_TIMEOUT_SEC", "").strip()
+    if not raw:
+        return DEFAULT_QUEUE_TIMEOUT_SEC
+    try:
+        value = float(raw)
+    except ValueError:
+        return DEFAULT_QUEUE_TIMEOUT_SEC
+    return max(0.01, min(60.0, value))
 
 
 def _build_engine():
@@ -219,24 +244,42 @@ async def _read_image_bytes(request: Request) -> bytes:
     return raw
 
 
+async def _run_queued(request: Request, worker):
+    global _in_flight
+    _authorize(request)
+    if _in_flight >= _max_queue():
+        raise HTTPException(
+            status_code=503,
+            detail="OCR service busy, retry later",
+            headers={"Retry-After": "2"},
+        )
+    _in_flight += 1
+    try:
+        raw = await _read_image_bytes(request)
+        try:
+            await asyncio.wait_for(lock.acquire(), timeout=_queue_timeout())
+        except asyncio.TimeoutError:
+            raise HTTPException(
+                status_code=503,
+                detail="OCR service busy, retry later",
+                headers={"Retry-After": "2"},
+            )
+        try:
+            return await asyncio.to_thread(worker, raw)
+        finally:
+            lock.release()
+    finally:
+        _in_flight -= 1
+
+
 @app.post("/recognize")
 async def ocr(request: Request):
-    _authorize(request)
-    if lock.locked():
-        raise HTTPException(429, "Busy, retry later")
-    async with lock:
-        raw = await _read_image_bytes(request)
-        return await asyncio.to_thread(recognize, raw)
+    return await _run_queued(request, recognize)
 
 
 @app.post("/recognize-receipt")
 async def ocr_receipt(request: Request):
-    _authorize(request)
-    if lock.locked():
-        raise HTTPException(429, "Busy, retry later")
-    async with lock:
-        raw = await _read_image_bytes(request)
-        return await asyncio.to_thread(recognize_receipt, raw)
+    return await _run_queued(request, recognize_receipt)
 
 
 @app.get("/health")

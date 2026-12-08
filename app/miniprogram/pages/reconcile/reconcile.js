@@ -126,46 +126,47 @@ Page({
     const next = this.data.rows.filter((_, i) => i !== idx);
     this.syncRows(next.length ? next : [blank()], { result: null });
   },
-  compare() {
-    return api.run(this, async () => {
-      const items = [];
-      for (let i = 0; i < this.data.rows.length; i++) {
-        const row = this.data.rows[i];
-        const name = (row.name || '').trim();
-        const unit = (row.unit || '').trim();
-        const rawQty = row.quantity === '' || row.quantity == null ? '' : String(row.quantity).trim();
-        if (!name && !rawQty) continue;
-        const qty = Number(rawQty);
-        if (!name || !unit || rawQty === '' || !Number.isFinite(qty) || qty < 0) {
-          throw Error('请补全第 ' + (i + 1) + ' 项的名称、单位和非负实盘数量（已用完可填 0）。');
-        }
-        items.push({ name, unit, quantity: qty });
+  async runCompare(statusText) {
+    const items = [];
+    for (let i = 0; i < this.data.rows.length; i++) {
+      const row = this.data.rows[i];
+      const name = (row.name || '').trim();
+      const unit = (row.unit || '').trim();
+      const rawQty = row.quantity === '' || row.quantity == null ? '' : String(row.quantity).trim();
+      if (!name && !rawQty) continue;
+      const qty = Number(rawQty);
+      if (!name || !unit || rawQty === '' || !Number.isFinite(qty) || qty < 0) {
+        throw Error('请补全第 ' + (i + 1) + ' 项的名称、单位和非负实盘数量（已用完可填 0）。');
       }
-      if (!items.length) throw Error('请至少填写 1 项盘点食材。');
-      if (items.length > 50) throw Error('单次最多比对 50 项食材。');
-      if (!await api.ensure()) return;
-      const res = await api.call('inventory.reconcile', { items });
-      const groups = (res.groups || []).map(g => ({
-        ...g,
-        key: g.name + '::' + g.unit,
-        statusText: statusLabel[g.status] || g.status,
-        deltaText: g.delta > 0 ? '+' + g.delta : String(g.delta),
-      }));
-      const newGroups = (res.newGroups || []).map(g => ({
-        ...g,
-        key: 'new::' + g.name + '::' + g.unit,
-      }));
-      const unmentioned = (res.unmentioned || []).map(g => ({
-        ...g,
-        key: 'miss::' + g.name + '::' + g.unit,
-      }));
-      this.setData({
-        result: { ...res, groups, newGroups, unmentioned },
-        doneKeys: {},
-        showUnmentioned: false,
-        status: '比对完成（尚未修改库存）。请在下方按需确认调整。',
-      });
+      items.push({ name, unit, quantity: qty });
+    }
+    if (!items.length) throw Error('请至少填写 1 项盘点食材。');
+    if (items.length > 50) throw Error('单次最多比对 50 项食材。');
+    if (!await api.ensure()) return;
+    const res = await api.call('inventory.reconcile', { items });
+    const groups = (res.groups || []).map(g => ({
+      ...g,
+      key: g.name + '::' + g.unit,
+      statusText: statusLabel[g.status] || g.status,
+      deltaText: g.delta > 0 ? '+' + g.delta : String(g.delta),
+    }));
+    const newGroups = (res.newGroups || []).map(g => ({
+      ...g,
+      key: 'new::' + g.name + '::' + g.unit,
+    }));
+    const unmentioned = (res.unmentioned || []).map(g => ({
+      ...g,
+      key: 'miss::' + g.name + '::' + g.unit,
+    }));
+    this.setData({
+      result: { ...res, groups, newGroups, unmentioned },
+      doneKeys: {},
+      showUnmentioned: false,
+      status: statusText || '比对完成（尚未修改库存）。请在下方按需确认调整。',
     });
+  },
+  compare() {
+    return api.run(this, () => this.runCompare());
   },
   toggleUnmentioned() {
     this.setData({ showUnmentioned: !this.data.showUnmentioned });
@@ -182,13 +183,24 @@ Page({
       success: r => {
         if (!r.confirm) return;
         api.run(this, async () => {
-          const latest = await api.call('item.get', { id: batch.itemId });
-          await api.write('item.change', {
-            id: batch.itemId,
-            version: latest.item.version,
-            kind: '盘点',
-            quantity: group.inputQuantity,
-          });
+          const version = Number.isInteger(batch.version)
+            ? batch.version
+            : (await api.call('item.get', { id: batch.itemId })).item.version;
+          try {
+            await api.write('item.change', {
+              id: batch.itemId,
+              version,
+              kind: '盘点',
+              quantity: group.inputQuantity,
+            });
+          } catch (err) {
+            if (err && (err.code === 'CONFLICT' || err.code === 'NOT_FOUND')) {
+              await this.runCompare('「' + group.name + '」在比对后已被家人修改，已自动重新比对，请核对最新账面后再确认。');
+              wx.showToast({ title: '库存已变动，已重新比对', icon: 'none' });
+              return;
+            }
+            throw err;
+          }
           this.setData({
             doneKeys: { ...this.data.doneKeys, [group.key]: true },
             status: '已将「' + group.name + '」盘点更新为 ' + group.inputQuantity + ' ' + group.unit + '。',
@@ -265,7 +277,16 @@ Page({
     });
   },
   clearUnmentioned(e) {
-    const { itemId, name, unit, qty } = e.currentTarget.dataset;
+    const { itemId, name, unit, qty, version: rawVersion } = e.currentTarget.dataset;
+    const findCapturedVersion = () => {
+      const parsed = rawVersion === undefined || rawVersion === '' ? NaN : Number(rawVersion);
+      if (Number.isInteger(parsed)) return parsed;
+      for (const g of this.data.result?.unmentioned || []) {
+        const hit = (g.batches || []).find(b => b.itemId === itemId);
+        if (hit && Number.isInteger(hit.version)) return hit.version;
+      }
+      return null;
+    };
     wx.showModal({
       title: '标记为已用完',
       content: '确认将「' + name + '」（当前 ' + qty + ' ' + unit + '）盘点为 0 并移出在库列表？仅在确认已吃完或丢弃时操作。',
@@ -274,13 +295,25 @@ Page({
       success: r => {
         if (!r.confirm) return;
         api.run(this, async () => {
-          const latest = await api.call('item.get', { id: itemId });
-          await api.write('item.change', {
-            id: itemId,
-            version: latest.item.version,
-            kind: '盘点',
-            quantity: 0,
-          });
+          const captured = findCapturedVersion();
+          const version = Number.isInteger(captured)
+            ? captured
+            : (await api.call('item.get', { id: itemId })).item.version;
+          try {
+            await api.write('item.change', {
+              id: itemId,
+              version,
+              kind: '盘点',
+              quantity: 0,
+            });
+          } catch (err) {
+            if (err && (err.code === 'CONFLICT' || err.code === 'NOT_FOUND')) {
+              await this.runCompare('「' + name + '」在比对后已被家人修改，已自动重新比对，请核对最新账面后再确认。');
+              wx.showToast({ title: '库存已变动，已重新比对', icon: 'none' });
+              return;
+            }
+            throw err;
+          }
           this.setData({
             doneKeys: { ...this.data.doneKeys, ['batch_' + itemId]: true },
             status: '已将「' + name + '」盘点归零。',

@@ -1,6 +1,15 @@
 const config = require('../config');
 const labels = { expired: '已过期', urgent: '今天到期', soon: '3 天内', week: '7 天内', fresh: '7 天以上', unknown: '日期待补' };
-function fail(code, message) { const error = new Error(message); error.code = code; return error; }
+function fail(code, message, extra) {
+  const error = new Error(message);
+  error.code = code;
+  if (extra && typeof extra === 'object') {
+    if (extra.latest !== undefined) error.latest = extra.latest;
+    if (extra.lastEvent !== undefined) error.lastEvent = extra.lastEvent;
+    if (Array.isArray(extra.conflictFields)) error.conflictFields = extra.conflictFields;
+  }
+  return error;
+}
 async function call(action, data = {}, key) {
   if (!config.cloudEnv) throw fail('NOT_CONFIGURED', '云服务尚未部署，请开发者先配置云环境。');
   let response;
@@ -24,7 +33,10 @@ async function call(action, data = {}, key) {
     throw fail('NETWORK', '连接未完成，请检查网络后重试。已提交的操作会按原请求核对。');
   }
   const result = response.result;
-  if (!result || !result.ok) throw fail(result && result.error ? result.error.code : 'INTERNAL', result && result.error ? result.error.message : '服务返回异常');
+  if (!result || !result.ok) {
+    const err = result && result.error;
+    throw fail(err ? err.code : 'INTERNAL', err ? err.message : '服务返回异常', err);
+  }
   return result.data;
 }
 function session(value) {
@@ -94,10 +106,17 @@ function message(page, error) {
 }
 async function load(page, callback, home = true) {
   if (page.data.loading || page.data.busy) return;
+  const seq = (page._loadSeq = (page._loadSeq || 0) + 1);
   page.setData({ loading: true, error: '' });
-  try { const auth = await ensure(home); if (auth) await callback(auth); }
-  catch (error) { message(page, error); }
-  finally { page.setData({ loading: false }); wx.stopPullDownRefresh(); }
+  try {
+    const auth = await ensure(home);
+    if (auth && page._loadSeq === seq) await callback(auth);
+  } catch (error) {
+    if (page._loadSeq === seq) message(page, error);
+  } finally {
+    if (page._loadSeq === seq) page.setData({ loading: false });
+    wx.stopPullDownRefresh();
+  }
 }
 async function run(page, callback) {
   if (page.data.busy || page.data.loading) return;

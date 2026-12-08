@@ -6,8 +6,54 @@ const { status: reminderStatus } = require('./reminders');
 const COLLECTIONS = { users: 'fridge_users', homes: 'fridge_homes', invites: 'fridge_invites' };
 const READS = new Set(['session', 'snapshot', 'item.get', 'report.summary', 'recipe.list', 'todo.list', 'inventory.reconcile', 'reminder.status', 'account.export', 'alias.list']);
 const ACTIONS = new Set([...READS, 'login', 'profile.update', 'home.create', 'home.join', 'home.leave', 'home.rotate', 'home.removeMember', 'home.transfer', 'item.add', 'item.update', 'item.change', 'shopping.add', 'shopping.set', 'shopping.remove', 'account.delete', 'reminder.subscribe', 'reminder.cancel', 'alias.set', 'alias.remove']);
-class Fault extends Error { constructor(code, message) { super(message); this.code = code; } }
+class Fault extends Error {
+  constructor(code, message, extra = null) {
+    super(message);
+    this.code = code;
+    if (extra) this.extra = extra;
+  }
+}
 const check = (ok, code, message) => { if (!ok) throw new Fault(code, message); };
+const EDITABLE_FIELDS = ['name', 'unit', 'location', 'expiry', 'source'];
+function lastItemEvent(home, id) {
+  const ev = (home && Array.isArray(home.events) ? home.events : []).find(e => e && e.itemId === id);
+  if (!ev) return null;
+  return {
+    actor: ev.actor || '家庭成员',
+    kind: ev.kind || '更新',
+    quantity: ev.quantity,
+    unit: ev.unit || '',
+    createdAt: ev.createdAt || 0
+  };
+}
+function itemSnapshot(item, now) {
+  return {
+    id: item.id,
+    name: item.name,
+    quantity: item.quantity,
+    unit: item.unit,
+    location: item.location,
+    expiry: item.expiry,
+    source: item.source,
+    ...(item.estimateBasis ? { estimateBasis: item.estimateBasis } : {}),
+    ...(item.aliasOf ? { aliasOf: item.aliasOf } : {}),
+    version: item.version,
+    band: band(item.expiry, now)
+  };
+}
+function conflictMessage(item, ev, fallback) {
+  if (!ev) return fallback;
+  if (ev.kind === '消耗' || ev.kind === '丢弃') {
+    return `「${ev.actor}」刚刚${ev.kind}了 ${ev.quantity} ${ev.unit}，当前剩余 ${item.quantity} ${item.unit}，请核对最新数据后再试`;
+  }
+  if (ev.kind === '盘点') {
+    return `「${ev.actor}」刚刚盘点了库存，当前剩余 ${item.quantity} ${item.unit}，请核对最新数据后再试`;
+  }
+  if (ev.kind === '修改资料') {
+    return `「${ev.actor}」刚刚修改了食材资料，请核对最新内容后再试`;
+  }
+  return `「${ev.actor}」刚刚更新了该食材，当前剩余 ${item.quantity} ${item.unit}，请核对后再试`;
+}
 const hash = value => crypto.createHash('sha256').update(value).digest('hex');
 const random = () => crypto.randomBytes(12).toString('hex');
 function text(value, max = 80) { check(typeof value === 'string' && value.trim().length > 0 && value.trim().length <= max, 'INVALID', '文字为空或过长'); return value.trim(); }
@@ -43,6 +89,21 @@ const defaultLogger = entry => {
 exports.createService = (store, options = {}) => {
   const clock = options.clock || Date.now;
   const logger = options.logger === false ? null : (options.logger || defaultLogger);
+  const readRates = new Map();
+  const checkReadRate = (uid, now) => {
+    const prev = readRates.get(uid);
+    const next = !prev || now - prev.start >= 60000
+      ? { start: now, count: 1 }
+      : { start: prev.start, count: prev.count + 1 };
+    if (!prev && readRates.size > 5000) {
+      for (const [key, entry] of readRates) {
+        if (now - entry.start >= 60000) readRates.delete(key);
+      }
+      if (readRates.size > 10000) readRates.delete(readRates.keys().next().value);
+    }
+    readRates.set(uid, next);
+    check(next.count <= 100, 'RATE_LIMITED', '操作频繁，请稍后再试');
+  };
   return async (event, identity) => {
     const started = clock();
     const action = event && typeof event.action === 'string' ? event.action.slice(0, 40) : '';
@@ -55,7 +116,73 @@ exports.createService = (store, options = {}) => {
       const data = event.data || {}; check(typeof data === 'object' && !Array.isArray(data), 'INVALID', '参数格式错误');
       const uid = hash(identity.appid + ':' + identity.openid);
       const now = clock();
-      const isWrite = !READS.has(action) && action !== 'login';
+      if (READS.has(action)) {
+        // Pure reads avoid write transactions on fridge_users to eliminate read/write lock contention.
+        const runRead = async getter => {
+          const user = await getter(COLLECTIONS.users, uid);
+          check(user, 'UNAUTHENTICATED', '请先登录');
+          check(user.policyVersion === POLICY, 'CONSENT_REQUIRED', '请重新阅读并同意隐私说明');
+          checkReadRate(uid, now);
+          const home = user.homeId ? await getter(COLLECTIONS.homes, user.homeId) : null;
+          if (user.homeId) check(home && home.members.some(m => m.id === uid), 'FORBIDDEN', '家庭权限已变更，请重新登录');
+          const needHome = () => check(home, 'NO_HOME', '请先创建或加入家庭');
+          switch (action) {
+            case 'session': return { user: publicUser(user), home: home ? publicHome(home, uid) : null };
+            case 'snapshot': needHome(); return snapshot(home, user, now);
+            case 'item.get': {
+              needHome();
+              const item = home.items.find(i => i.id === data.id);
+              if (!item) {
+                const ev = lastItemEvent(home, data.id);
+                throw new Fault(
+                  'NOT_FOUND',
+                  ev ? `该食材刚刚已被「${ev.actor}」${ev.kind}并移出库存` : '食材不存在或已移除',
+                  ev ? { lastEvent: ev } : null
+                );
+              }
+              return { item: { ...item, band: band(item.expiry, now) }, events: home.events.filter(e => e.itemId === item.id) };
+            }
+            case 'report.summary': needHome(); return summarize(home, data, now);
+            case 'recipe.list': needHome(); return recipeList(home, data, now);
+            case 'todo.list': needHome(); return todoList(home, now);
+            case 'inventory.reconcile': {
+              needHome();
+              check(Array.isArray(data.items) && data.items.length >= 1 && data.items.length <= 50, 'INVALID', '请提交 1 至 50 项盘点结果');
+              const entries = data.items.map(input => ({
+                name: text(input.name),
+                unit: text(input.unit, 12),
+                quantity: quantity(input.quantity, true)
+              }));
+              return reconcile(home, entries, now);
+            }
+            case 'reminder.status': return reminderStatus(user, options.reminders || {}, now);
+            case 'account.export': {
+              needHome();
+              // Data portability: only this user's own household, never the invite code or OpenID.
+              return {
+                schemaVersion: '1.0',
+                exportedAt: new Date(now).toISOString(),
+                user: { id: user.id, name: user.name },
+                home: {
+                  id: home.id, name: home.name, ownerId: home.ownerId,
+                  members: (home.members || []).map(member => ({ id: member.id, name: member.name }))
+                },
+                items: home.items || [],
+                shopping: home.shopping || [],
+                events: home.events || [],
+                stats: home.stats || null,
+                aliases: listAliases(home)
+              };
+            }
+            case 'alias.list': needHome(); return { items: listAliases(home), limit: ALIAS_LIMIT };
+          }
+        };
+        const result = typeof store.read === 'function'
+          ? await runRead((collection, id) => store.read(collection, id))
+          : await store.transaction(tx => runRead((collection, id) => tx.get(collection, id)));
+        return { ok: true, data: result };
+      }
+      const isWrite = action !== 'login';
       let key;
       if (isWrite) {
         key = text(event.key, 120);
@@ -101,23 +228,7 @@ exports.createService = (store, options = {}) => {
           await tx.put(COLLECTIONS.invites, hash(home.invite), { homeId: home.id, expiresAt: home.inviteExpires });
         };
         switch (action) {
-          case 'login': case 'session': output = { user: publicUser(user), home: home ? publicHome(home, uid) : null }; break;
-          case 'snapshot': needHome(); output = snapshot(home, user, now); break;
-          case 'report.summary': needHome(); output = summarize(home, data, now); break;
-          case 'recipe.list': needHome(); output = recipeList(home, data, now); break;
-          case 'todo.list': needHome(); output = todoList(home, now); break;
-          case 'inventory.reconcile': {
-            needHome();
-            check(Array.isArray(data.items) && data.items.length >= 1 && data.items.length <= 50, 'INVALID', '请提交 1 至 50 项盘点结果');
-            const entries = data.items.map(input => ({
-              name: text(input.name),
-              unit: text(input.unit, 12),
-              quantity: quantity(input.quantity, true)
-            }));
-            output = reconcile(home, entries, now);
-            break;
-          }
-          case 'reminder.status': output=reminderStatus(user,options.reminders||{},now); break;
+          case 'login': output = { user: publicUser(user), home: home ? publicHome(home, uid) : null }; break;
           case 'reminder.subscribe': {
             needHome();const config=options.reminders||{};
             check(config.ready,'REMINDER_SETUP','微信提醒尚未配置，请稍后再试');
@@ -128,30 +239,6 @@ exports.createService = (store, options = {}) => {
             output=reminderStatus(user,config,now);break;
           }
           case 'reminder.cancel': user.reminder={state:'off',result:'cancelled',finishedAt:now,lastSentDay:user.reminder&&user.reminder.lastSentDay||''};output={ok:true};break;
-          case 'account.export': {
-            needHome();
-            // Data portability: only this user's own household, never the invite code or OpenID.
-            output = {
-              schemaVersion: '1.0',
-              exportedAt: new Date(now).toISOString(),
-              user: { id: user.id, name: user.name },
-              home: {
-                id: home.id, name: home.name, ownerId: home.ownerId,
-                members: (home.members || []).map(member => ({ id: member.id, name: member.name }))
-              },
-              items: home.items || [],
-              shopping: home.shopping || [],
-              events: home.events || [],
-              stats: home.stats || null,
-              aliases: listAliases(home)
-            };
-            break;
-          }
-          case 'alias.list': {
-            needHome();
-            output = { items: listAliases(home), limit: ALIAS_LIMIT };
-            break;
-          }
           case 'alias.set': {
             needHome();
             const from = text(data.from);
@@ -216,10 +303,6 @@ exports.createService = (store, options = {}) => {
             if (action === 'account.delete') { await tx.remove(COLLECTIONS.users, uid); deleteUser = true; }
             output = { ok: true }; break;
           }
-          case 'item.get': {
-            needHome(); const item = home.items.find(i => i.id === data.id);
-            check(item, 'NOT_FOUND', '食材不存在或已移除'); output = { item: { ...item, band: band(item.expiry, now) }, events: home.events.filter(e => e.itemId === item.id) }; break;
-          }
           case 'item.add': {
             needHome(); check(Array.isArray(data.items) && data.items.length >= 1 && data.items.length <= 20, 'INVALID', '每次可添加 1 至 20 项食材');
             check(home.items.length + data.items.length <= 300, 'LIMIT', '最多保存 300 批在库食材，请先整理库存');
@@ -244,8 +327,57 @@ exports.createService = (store, options = {}) => {
             homeChanged = true; output = { ids }; break;
           }
           case 'item.update': case 'item.change': {
-            needHome(); const item = home.items.find(i => i.id === data.id); check(item, 'NOT_FOUND', '食材不存在或已消耗完');
-            check(Number.isInteger(data.version) && item.version === data.version, 'CONFLICT', '库存已更新，请刷新后再操作');
+            needHome();
+            const item = home.items.find(i => i.id === data.id);
+            if (!item) {
+              const ev = lastItemEvent(home, data.id);
+              throw new Fault(
+                'NOT_FOUND',
+                ev ? `该食材刚刚已被「${ev.actor}」${ev.kind}并移出库存` : '食材不存在或已消耗完',
+                ev ? { lastEvent: ev } : null
+              );
+            }
+            const ev = lastItemEvent(home, data.id);
+            const versionMatch = Number.isInteger(data.version) && item.version === data.version;
+            if (!versionMatch) {
+              if (action === 'item.update' && Number.isInteger(data.version) && data.base && typeof data.base === 'object' && !Array.isArray(data.base)) {
+                const incoming = fields(data);
+                const base = fields(data.base);
+                const changedFields = [];
+                const conflictFields = [];
+                for (const key of EDITABLE_FIELDS) {
+                  if (incoming[key] === base[key]) continue;
+                  if (item[key] !== base[key] && item[key] !== incoming[key]) conflictFields.push(key);
+                  else changedFields.push(key);
+                }
+                if (conflictFields.length === 0) {
+                  const applied = [];
+                  for (const key of changedFields) {
+                    if (item[key] !== incoming[key]) {
+                      item[key] = incoming[key];
+                      applied.push(key);
+                    }
+                  }
+                  if (applied.length > 0) {
+                    if (applied.includes('expiry') || applied.includes('source')) applyEstimate(item, now);
+                    record(item, '修改资料', 0);
+                    item.version++;
+                    homeChanged = true;
+                  }
+                  output = { ok: true, merged: true, mergedFields: changedFields };
+                  break;
+                }
+                throw new Fault('CONFLICT', conflictMessage(item, ev, '库存已更新，请核对最新内容后再试'), {
+                  latest: itemSnapshot(item, now),
+                  ...(ev ? { lastEvent: ev } : {}),
+                  conflictFields
+                });
+              }
+              throw new Fault('CONFLICT', conflictMessage(item, ev, '库存已更新，请刷新后再操作'), {
+                latest: itemSnapshot(item, now),
+                ...(ev ? { lastEvent: ev } : {})
+              });
+            }
             if (action === 'item.update') { Object.assign(item, fields(data)); applyEstimate(item, now); record(item, '修改资料', 0); }
             else {
               check(['消耗', '丢弃', '盘点'].includes(data.kind), 'INVALID', '操作不正确');
@@ -256,12 +388,20 @@ exports.createService = (store, options = {}) => {
             }
             item.version++; home.items = home.items.filter(i => i.quantity > 0); homeChanged = true; output = { ok: true }; break;
           }
-          case 'shopping.add':
-            needHome(); check(home.shopping.length < 100, 'LIMIT', '采购清单已满，请先删除不再需要的项目');
-            home.shopping.unshift({ id: random(), name: text(data.name), done: false, version: 1, createdAt: now }); homeChanged = true; output = { ok: true }; break;
+          case 'shopping.add': {
+            needHome();
+            const name = text(data.name);
+            if (home.shopping.some(i => !i.done && i.name === name)) { output = { ok: true, duplicate: true }; break; }
+            check(home.shopping.length < 100, 'LIMIT', '采购清单已满，请先删除不再需要的项目');
+            home.shopping.unshift({ id: random(), name, done: false, version: 1, createdAt: now }); homeChanged = true; output = { ok: true }; break;
+          }
           case 'shopping.set': case 'shopping.remove': {
-            needHome(); const item = home.shopping.find(i => i.id === data.id); check(item, 'NOT_FOUND', '采购项已移除');
-            check(item.version === data.version, 'CONFLICT', '采购清单已更新，请刷新');
+            needHome(); const item = home.shopping.find(i => i.id === data.id); check(item, 'NOT_FOUND', '采购项已被家人移除');
+            if (item.version !== data.version) {
+              throw new Fault('CONFLICT', '采购清单已被家人更新，已为你准备最新状态', {
+                latest: { id: item.id, name: item.name, done: item.done, version: item.version }
+              });
+            }
             if (action === 'shopping.remove') home.shopping = home.shopping.filter(i => i.id !== item.id);
             else { check(typeof data.done === 'boolean', 'INVALID', '采购状态不正确'); item.done = data.done; item.version++; }
             homeChanged = true; output = { ok: true }; break;
@@ -289,7 +429,8 @@ exports.createService = (store, options = {}) => {
         ok: false,
         error: {
           code,
-          message: error instanceof Fault ? error.message : '服务暂时不可用，请稍后重试；未确认的操作请使用原请求重试'
+          message: error instanceof Fault ? error.message : '服务暂时不可用，请稍后重试；未确认的操作请使用原请求重试',
+          ...(error instanceof Fault && error.extra ? error.extra : {})
         }
       };
     } finally {

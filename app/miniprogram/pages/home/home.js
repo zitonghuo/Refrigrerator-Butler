@@ -53,6 +53,7 @@ Page({
     consumeQty: '',
     consumeHalf: '',
     consumeError: '',
+    consumeNotice: '',
     consumeWillClear: false,
     consumeAddShop: false,
   },
@@ -147,6 +148,7 @@ Page({
       consumeQty: '',
       consumeHalf: half > 0 && half < qty ? String(half) : '',
       consumeError: '',
+      consumeNotice: '',
       consumeWillClear: false,
       consumeAddShop: false,
     });
@@ -154,14 +156,14 @@ Page({
   noop() {},
   closeConsume() {
     if (this.data.busy) return;
-    this.setData({ consumeTarget: null, consumeQty: '', consumeHalf: '', consumeError: '', consumeWillClear: false, consumeAddShop: false });
+    this.setData({ consumeTarget: null, consumeQty: '', consumeHalf: '', consumeError: '', consumeNotice: '', consumeWillClear: false, consumeAddShop: false });
   },
   applyConsumeValue(val) {
     const err = this.validateConsume(val);
     const target = this.data.consumeTarget;
     const n = Number(String(val == null ? '' : val).trim());
     const willClear = Boolean(target && !err && String(val == null ? '' : val).trim() !== '' && n >= Number(target.quantity));
-    this.setData({ consumeQty: val, consumeError: err, consumeWillClear: willClear, ...(willClear ? {} : { consumeAddShop: false }) });
+    this.setData({ consumeQty: val, consumeError: err, consumeNotice: '', consumeWillClear: willClear, ...(willClear ? {} : { consumeAddShop: false }) });
   },
   inputConsume(e) {
     this.applyConsumeValue(e.detail.value);
@@ -199,17 +201,46 @@ Page({
     const cleared = amount >= Number(target.quantity);
     const addShop = cleared && this.data.consumeAddShop;
     return api.run(this, async () => {
-      await api.write('item.change', { id: target.id, version: target.version, kind: '消耗', quantity: amount });
+      try {
+        await api.write('item.change', { id: target.id, version: target.version, kind: '消耗', quantity: amount });
+      } catch (writeErr) {
+        if (writeErr && writeErr.code === 'CONFLICT') {
+          await this.fetch();
+          const fresh = (this.data.items || []).find(i => i.id === target.id) || (writeErr.latest && Number(writeErr.latest.quantity) > 0 ? writeErr.latest : null);
+          if (!fresh || !(Number(fresh.quantity) > 0)) {
+            this.setData({ consumeTarget: null, consumeQty: '', consumeHalf: '', consumeError: '', consumeNotice: '', consumeWillClear: false, consumeAddShop: false });
+            wx.showToast({ title: '该食材已被家人用完', icon: 'none' });
+            return;
+          }
+          const qty = Number(fresh.quantity);
+          const half = qty > 0 ? Math.round((qty / 2) * 100) / 100 : 0;
+          const nextTarget = { id: fresh.id, name: fresh.name, quantity: fresh.quantity, unit: fresh.unit, version: fresh.version };
+          const over = amount > qty ? '不能超过当前库存 ' + fresh.quantity + ' ' + fresh.unit : '';
+          const willClear = !over && amount >= qty;
+          this.setData({
+            consumeTarget: nextTarget,
+            consumeHalf: half > 0 && half < qty ? String(half) : '',
+            consumeNotice: writeErr.message || '库存已被家人更新，请核对最新数量后再试',
+            consumeError: over,
+            consumeWillClear: willClear,
+            ...(willClear ? {} : { consumeAddShop: false }),
+          });
+          return;
+        }
+        if (writeErr && writeErr.code === 'NOT_FOUND') {
+          this.setData({ consumeTarget: null, consumeQty: '', consumeHalf: '', consumeError: '', consumeNotice: '', consumeWillClear: false, consumeAddShop: false });
+          await this.fetch();
+          wx.showToast({ title: writeErr.message || '该食材已被家人移出', icon: 'none' });
+          return;
+        }
+        throw writeErr;
+      }
       let addedShop = false;
       if (addShop) {
-        const snap = await api.call('snapshot');
-        const exists = (snap.shopping || []).some(row => !row.done && row.name === target.name);
-        if (!exists) {
-          await api.write('shopping.add', { name: target.name });
-          addedShop = true;
-        }
+        const res = await api.write('shopping.add', { name: target.name });
+        addedShop = !(res && res.duplicate);
       }
-      this.setData({ consumeTarget: null, consumeQty: '', consumeHalf: '', consumeError: '', consumeWillClear: false, consumeAddShop: false });
+      this.setData({ consumeTarget: null, consumeQty: '', consumeHalf: '', consumeError: '', consumeNotice: '', consumeWillClear: false, consumeAddShop: false });
       await this.fetch();
       wx.showToast({
         title: addedShop ? '已消耗完并加入采购' : cleared ? '已全部消耗' : '已消耗 ' + amount + ' ' + target.unit,

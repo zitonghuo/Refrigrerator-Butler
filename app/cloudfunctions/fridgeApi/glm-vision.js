@@ -133,12 +133,20 @@ function createVision({store,service,env={},request=requestHttps,clock=Date.now,
     if(image.length>500*1024||!validFile(image,'image'))throw fault('INVALID','只支持 500 KB 以内的 JPEG 或 PNG 照片。');
    }
    const uid=auth.data.user.id;
+   const rawGlobalLimit=Number(env.GLM_DAILY_GLOBAL_LIMIT);
+   const globalLimit=Number.isInteger(rawGlobalLimit)&&rawGlobalLimit>0?rawGlobalLimit:0;
    await store.transaction(async tx=>{
     const u=await tx.get('fridge_users',uid);
     const h=u&&u.homeId&&await tx.get('fridge_homes',u.homeId);
     if(!u||!h||!h.members.some(m=>m.id===uid))throw fault('NO_HOME','请先创建或加入家庭');
     const now=clock(),day=new Date(now+8*3600000).toISOString().slice(0,10),r=u.glmUsage||{};
     if((r.day===day&&r.count>=20)||(r.lastAt!=null&&now-r.lastAt<15000))throw fault('RATE_LIMIT','识别过于频繁或今日已达 20 次，请稍后再试。');
+    if(globalLimit>0){
+     const g=(await tx.get('fridge_meta','glm_global'))||{};
+     const gCount=g.day===day?(Number(g.count)||0):0;
+     if(gCount>=globalLimit)throw fault('RATE_LIMIT','今日系统识别总次数已达上限，请明天再试或手动录入。');
+     await tx.put('fridge_meta','glm_global',{day,count:gCount+1,updatedAt:now});
+    }
     u.glmUsage={day,count:r.day===day?r.count+1:1,lastAt:now,consentVersion:expectedConsent};await tx.put('fridge_users',uid,u);
    });
    const started=clock();

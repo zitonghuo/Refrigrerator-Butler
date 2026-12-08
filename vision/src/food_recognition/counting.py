@@ -1,5 +1,6 @@
 """Detect instances, number their contours/boxes, and deliberately discard class labels."""
 import base64
+from contextlib import contextmanager
 import io
 import os
 import threading
@@ -7,9 +8,61 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageOps
 
 DEFAULT_COUNT_CONF = 0.25
+DEFAULT_MAX_QUEUE = 4
+DEFAULT_QUEUE_TIMEOUT_SEC = 5.0
 MASK_IOU_THRESHOLD = 0.45
 MASK_CONTAIN_THRESHOLD = 0.85
 _lock = threading.Lock()
+
+
+class BusyError(RuntimeError):
+    """Raised when the counting inference queue is full or wait times out."""
+
+
+def _int_env(name: str, default: int, minimum: int = 1, maximum: int = 64) -> int:
+    raw = os.environ.get(name, '').strip()
+    if not raw:
+        return default
+    try:
+        value = int(raw)
+    except ValueError:
+        return default
+    return max(minimum, min(maximum, value))
+
+
+def _float_env(name: str, default: float, minimum: float = 0.01, maximum: float = 60.0) -> float:
+    raw = os.environ.get(name, '').strip()
+    if not raw:
+        return default
+    try:
+        value = float(raw)
+    except ValueError:
+        return default
+    return max(minimum, min(maximum, value))
+
+
+_queue_limit = _int_env('COUNT_MAX_QUEUE', DEFAULT_MAX_QUEUE)
+_queue_sem = threading.BoundedSemaphore(_queue_limit)
+
+
+def configure_queue(max_queue: int | None = None) -> int:
+    """Reinitialize the bounded request gate from argument or COUNT_MAX_QUEUE."""
+    global _queue_limit, _queue_sem
+    limit = _int_env('COUNT_MAX_QUEUE', DEFAULT_MAX_QUEUE) if max_queue is None else max(1, min(64, int(max_queue)))
+    _queue_limit = limit
+    _queue_sem = threading.BoundedSemaphore(limit)
+    return limit
+
+
+@contextmanager
+def _inference_slot():
+    sem = _queue_sem
+    if not sem.acquire(blocking=False):
+        raise BusyError('计数服务繁忙，请稍后重试')
+    try:
+        yield
+    finally:
+        sem.release()
 
 
 def _count_conf() -> float:
@@ -103,10 +156,15 @@ def _render_counted_frame(recognizer, encoded, max_input_b64=700000, max_output_
         image = ImageOps.exif_transpose(opened).convert('RGB')
     image.thumbnail((1280, 1280))
     # Class-agnostic NMS prevents differently named overlapping boxes being counted twice.
-    with _lock:
+    timeout = _float_env('COUNT_QUEUE_TIMEOUT_SEC', DEFAULT_QUEUE_TIMEOUT_SEC)
+    if not _lock.acquire(timeout=timeout):
+        raise BusyError('计数服务排队超时，请稍后重试')
+    try:
         result = recognizer.model.predict(image, conf=_count_conf(), iou=0.5,
             agnostic_nms=True, max_det=40, device=recognizer.device,
             imgsz=640, verbose=False)[0]
+    finally:
+        _lock.release()
     instances = _select_instances(result)
     draw = ImageDraw.Draw(image)
     scale = max(0.6, max(image.width, image.height) / 960.0)
@@ -146,8 +204,9 @@ def _render_counted_frame(recognizer, encoded, max_input_b64=700000, max_output_
 
 
 def count_payload(recognizer, payload):
-    objects, out_b64 = _render_counted_frame(recognizer, payload.get('imageBase64'))
-    return {'engine': 'instance-counter', 'objects': objects, 'imageBase64': out_b64}
+    with _inference_slot():
+        objects, out_b64 = _render_counted_frame(recognizer, payload.get('imageBase64'))
+        return {'engine': 'instance-counter', 'objects': objects, 'imageBase64': out_b64}
 
 
 def count_batch_payload(recognizer, payload):
@@ -157,10 +216,11 @@ def count_batch_payload(recognizer, payload):
     total_in = sum(len(item) for item in images if isinstance(item, str))
     if total_in > 700000:
         raise ValueError('Total batch image payload too large')
-    frames = []
-    for index, encoded in enumerate(images, 1):
-        objects, out_b64 = _render_counted_frame(
-            recognizer, encoded, max_input_b64=240000, max_output_b64=260000
-        )
-        frames.append({'frame': index, 'objects': objects, 'imageBase64': out_b64})
-    return {'engine': 'instance-counter-batch', 'frames': frames}
+    with _inference_slot():
+        frames = []
+        for index, encoded in enumerate(images, 1):
+            objects, out_b64 = _render_counted_frame(
+                recognizer, encoded, max_input_b64=240000, max_output_b64=260000
+            )
+            frames.append({'frame': index, 'objects': objects, 'imageBase64': out_b64})
+        return {'engine': 'instance-counter-batch', 'frames': frames}

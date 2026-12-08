@@ -19,17 +19,27 @@ Page({
     const text = (this.data.name || '').trim();
     if (!text) { this.setData({ error: '请先输入要购买的食材名称。' }); return; }
     return api.run(this, async () => {
-      await api.write('shopping.add', { name: text });
+      const res = await api.write('shopping.add', { name: text });
       this.setData({ name: '' });
       await this.fetch();
+      if (res && res.duplicate) wx.showToast({ title: '已在采购清单中', icon: 'none' });
     });
   },
   toggle(e) {
     const item = this.data.items.find(i => i.id === e.currentTarget.dataset.id);
     if (!item) return;
     return api.run(this, async () => {
-      await api.write('shopping.set', { id: item.id, version: item.version, done: !item.done });
-      await this.fetch();
+      try {
+        await api.write('shopping.set', { id: item.id, version: item.version, done: !item.done });
+        await this.fetch();
+      } catch (err) {
+        if (err && (err.code === 'CONFLICT' || err.code === 'NOT_FOUND')) {
+          await this.fetch();
+          wx.showToast({ title: '清单已被家人更新，已刷新', icon: 'none' });
+          return;
+        }
+        throw err;
+      }
     });
   },
   moveDoneToAdd() {
@@ -82,11 +92,27 @@ Page({
       success: r => {
         if (!r.confirm) return;
         api.run(this, async () => {
+          let removed = 0;
+          let skipped = 0;
+          let conflicts = 0;
           for (const item of done) {
-            await api.write('shopping.remove', { id: item.id, version: item.version });
+            try {
+              await api.write('shopping.remove', { id: item.id, version: item.version });
+              removed++;
+            } catch (err) {
+              if (err && err.code === 'NOT_FOUND') { skipped++; continue; }
+              if (err && err.code === 'CONFLICT') { conflicts++; continue; }
+              await this.fetch();
+              throw err;
+            }
           }
           await this.fetch();
-          wx.showToast({ title: '已清空 ' + done.length + ' 项', icon: 'none' });
+          const title = conflicts > 0
+            ? '已清空 ' + removed + ' 项，' + conflicts + ' 项已被家人更改'
+            : skipped > 0
+              ? '已清空 ' + removed + ' 项（' + skipped + ' 项已被移除）'
+              : '已清空 ' + removed + ' 项';
+          wx.showToast({ title, icon: 'none' });
         });
       },
     });
@@ -100,8 +126,17 @@ Page({
       success: r => {
         if (r.confirm) {
           api.run(this, async () => {
-            await api.write('shopping.remove', { id: item.id, version: item.version });
-            await this.fetch();
+            try {
+              await api.write('shopping.remove', { id: item.id, version: item.version });
+              await this.fetch();
+            } catch (err) {
+              if (err && (err.code === 'CONFLICT' || err.code === 'NOT_FOUND')) {
+                await this.fetch();
+                wx.showToast({ title: '清单已被家人更新，已刷新', icon: 'none' });
+                return;
+              }
+              throw err;
+            }
           });
         }
       },

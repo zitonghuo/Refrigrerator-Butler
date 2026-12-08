@@ -122,6 +122,8 @@
       <button class="text-button" style="color:#6E6E73" bindtap="closeConsume" disabled="{{busy}}">取消</button>
     </view>
 
+    <view wx:if="{{consumeNotice}}" class="notice" style="margin:14rpx 0 0;font-size:23rpx">{{consumeNotice}}</view>
+
     <view class="sheet-input-wrap {{consumeError ? 'is-error' : ''}}">
       <input type="digit" focus="{{true}}" cursor-spacing="180" confirm-type="done" value="{{consumeQty}}" placeholder="输入本次消耗数量" bindinput="inputConsume" bindconfirm="confirmConsume" disabled="{{busy}}"/>
       <text class="sheet-unit">{{consumeTarget.unit}}</text>

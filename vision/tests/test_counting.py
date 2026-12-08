@@ -59,3 +59,85 @@ def test_counter_suppresses_nested_mask_fragment_and_keeps_disjoint_masks():
     recognizer = SimpleNamespace(device='cpu', model=SimpleNamespace(predict=lambda image, **kw: [SimpleNamespace(boxes=boxes, masks=masks)]))
     result = count_payload(recognizer, {'imageBase64': base64.b64encode(buffer.getvalue()).decode()})
     assert result['objects'] == [{'id': 1}, {'id': 2}]
+
+
+def test_counter_backpressure_raises_busy_when_queue_full_or_timed_out(monkeypatch):
+    import threading
+    import pytest
+    from food_recognition import counting
+
+    buffer = io.BytesIO()
+    Image.new('RGB', (64, 64), 'white').save(buffer, 'PNG')
+    encoded = base64.b64encode(buffer.getvalue()).decode()
+
+    entered = threading.Event()
+    release = threading.Event()
+
+    def slow_predict(image, **kwargs):
+        entered.set()
+        release.wait(timeout=2.0)
+        return [SimpleNamespace(boxes=None)]
+
+    recognizer = SimpleNamespace(device='cpu', model=SimpleNamespace(predict=slow_predict))
+    counting.configure_queue(1)
+    try:
+        worker = threading.Thread(target=lambda: count_payload(recognizer, {'imageBase64': encoded}))
+        worker.start()
+        assert entered.wait(timeout=1.0)
+        with pytest.raises(counting.BusyError):
+            count_payload(recognizer, {'imageBase64': encoded})
+    finally:
+        release.set()
+        worker.join(timeout=2.0)
+        counting.configure_queue()
+
+    # Queue allows 2, but inference lock wait timeout expires quickly -> BusyError.
+    monkeypatch.setenv('COUNT_QUEUE_TIMEOUT_SEC', '0.03')
+    counting.configure_queue(2)
+    counting._lock.acquire()
+    try:
+        with pytest.raises(counting.BusyError):
+            count_payload(recognizer, {'imageBase64': encoded})
+    finally:
+        counting._lock.release()
+        counting.configure_queue()
+
+
+def test_server_returns_503_with_retry_after_when_counter_busy(monkeypatch):
+    import json
+    from http.server import ThreadingHTTPServer
+    import threading
+    from urllib.error import HTTPError
+    from urllib.request import Request, urlopen
+    from food_recognition import counting, server as srv
+
+    monkeypatch.setattr(counting, 'count_payload', lambda *a, **kw: (_ for _ in ()).throw(counting.BusyError('服务繁忙')))
+    monkeypatch.setattr(srv, 'SERVICE_TOKEN', '')
+
+    class StubHandler(srv.VisionHandler):
+        recognizer = SimpleNamespace(weights='stub', device='cpu')
+        single = None
+        trained = SimpleNamespace(device='cpu', model=None)
+
+    httpd = ThreadingHTTPServer(('127.0.0.1', 0), StubHandler)
+    port = httpd.server_address[1]
+    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+    thread.start()
+    try:
+        req = Request(
+            f'http://127.0.0.1:{port}/count',
+            data=json.dumps({'imageBase64': 'AAAA'}).encode('utf-8'),
+            headers={'Content-Type': 'application/json'},
+            method='POST',
+        )
+        try:
+            urlopen(req, timeout=2.0)
+            raise AssertionError('Expected HTTP 503')
+        except HTTPError as err:
+            assert err.code == 503
+            assert err.headers.get('Retry-After') == '2'
+            body = json.loads(err.read().decode('utf-8'))
+            assert '繁忙' in body['error']
+    finally:
+        httpd.shutdown()
+        httpd.server_close()

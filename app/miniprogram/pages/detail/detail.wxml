@@ -55,6 +55,21 @@
         <view class="section-title">修改资料</view>
         <button class="text-button" bindtap="edit">取消</button>
       </view>
+      <view wx:if="{{conflictInfo}}" class="notice" style="margin:8rpx 0 18rpx;padding:20rpx 22rpx;background:#FFF8EC;border:1rpx solid #F0D29A;border-radius:18rpx">
+        <view class="name" style="font-size:26rpx;color:#8A4B08">发现家人刚刚修改了此食材</view>
+        <view class="muted" style="font-size:23rpx;color:#7C5826;margin-top:6rpx;line-height:1.45">{{conflictInfo.message}}</view>
+        <view wx:if="{{conflictInfo.fields.length}}" style="margin-top:14rpx;background:#FFFFFF;border-radius:14rpx;padding:6rpx 16rpx">
+          <view wx:for="{{conflictInfo.fields}}" wx:for-item="cf" wx:key="key" style="padding:10rpx 0;border-bottom:{{index < conflictInfo.fields.length - 1 ? '1rpx solid #F2F2F7' : 'none'}}">
+            <view class="muted" style="font-size:21rpx">{{cf.label}}</view>
+            <view style="font-size:23rpx;margin-top:4rpx;color:#1C1C1E">云端最新：{{cf.cloud}}</view>
+            <view style="font-size:23rpx;margin-top:2rpx;color:#0E7C7B">我的修改：{{cf.local}}</view>
+          </view>
+        </view>
+        <view class="row" style="margin-top:16rpx;gap:12rpx">
+          <button class="field secondary btn-tight" style="margin:0;font-size:25rpx" hover-class="tap-hover" bindtap="acceptCloud" disabled="{{busy}}">采用云端最新</button>
+          <button class="field btn-tight" style="margin:0;font-size:25rpx" hover-class="tap-hover" bindtap="save" loading="{{busy}}" disabled="{{busy}}">保留我的并覆盖</button>
+        </view>
+      </view>
       <view class="label-row">
         <view class="label">名称</view>
         <text wx:if="{{!form.name}}" class="req-tag">必填</text>
@@ -81,7 +96,7 @@
         <button wx:for="{{sourceOptions}}" wx:for-item="opt" wx:key="key" class="pill-btn {{form.source===opt.key?(opt.key==='estimate'?'warn-active':'active'):''}}" data-source="{{opt.key}}" bindtap="pickSource" disabled="{{busy}}">{{opt.label}}</button>
       </view>
       <view wx:if="{{form.source==='estimate' && !form.expiry}}" class="muted" style="font-size:21rpx;margin-bottom:10rpx">到期日留空时，保存将按 27 类参考保质期表自动填入。</view>
-      <button class="btn-tight" bindtap="save" loading="{{busy}}" disabled="{{busy}}">保存修改</button>
+      <button class="btn-tight" bindtap="save" loading="{{busy}}" disabled="{{busy}}">{{conflictInfo ? '保留我的并覆盖保存' : '保存修改'}}</button>
     </view>
 
     <view class="row" style="margin-top:8rpx">
@@ -118,6 +133,8 @@
       </view>
       <button class="text-button" style="color:#6E6E73" bindtap="closeSheet" disabled="{{busy}}">取消</button>
     </view>
+
+    <view wx:if="{{sheetNotice}}" class="notice" style="margin:14rpx 0 0;font-size:23rpx">{{sheetNotice}}</view>
 
     <view class="sheet-input-wrap {{sheetError ? 'is-error' : ''}}">
       <input type="digit" focus="{{true}}" cursor-spacing="180" confirm-type="done" value="{{sheetQty}}" placeholder="{{sheetKind === '盘点' ? '输入当前实际剩余（可填 0）' : ('输入本次' + sheetKind + '数量')}}" bindinput="inputSheet" bindconfirm="confirmSheet" disabled="{{busy}}"/>

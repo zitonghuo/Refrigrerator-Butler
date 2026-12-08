@@ -129,7 +129,7 @@
             <text wx:if="{{doneKeys['batch_'+b.itemId]}}" class="ok-tag">已归零</text>
             <view wx:else class="row" style="gap:18rpx">
               <button class="text-button" data-id="{{b.itemId}}" bindtap="openDetail">查看</button>
-              <button class="text-button danger" data-item-id="{{b.itemId}}" data-name="{{b.name}}" data-unit="{{item.unit}}" data-qty="{{b.quantity}}" bindtap="clearUnmentioned" disabled="{{busy}}">标记用完</button>
+              <button class="text-button danger" data-item-id="{{b.itemId}}" data-version="{{b.version}}" data-name="{{b.name}}" data-unit="{{item.unit}}" data-qty="{{b.quantity}}" bindtap="clearUnmentioned" disabled="{{busy}}">标记用完</button>
             </view>
           </view>
         </view>

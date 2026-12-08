@@ -182,12 +182,20 @@ class VisionHandler(BaseHTTPRequestHandler):
     def log_message(self, *args: Any) -> None:
         return
 
-    def send_json(self, status: int, payload: dict[str, Any]) -> None:
+    def send_json(
+        self,
+        status: int,
+        payload: dict[str, Any],
+        headers: dict[str, str] | None = None,
+    ) -> None:
         raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(raw)))
         self.send_header("Cache-Control", "no-store")
+        if headers:
+            for key, value in headers.items():
+                self.send_header(key, value)
         self.end_headers()
         self.wfile.write(raw)
 
@@ -285,7 +293,15 @@ class VisionHandler(BaseHTTPRequestHandler):
                 self.send_json(200, recognize_payload(self.recognizer, payload, self.single, self.trained))
         except (ValueError, TypeError, binascii.Error, json.JSONDecodeError) as error:
             self.send_json(400, {"error": str(error) or "识别请求格式不正确"})
-        except Exception:
+        except Exception as error:
+            from .counting import BusyError
+            if isinstance(error, BusyError):
+                self.send_json(
+                    503,
+                    {"error": str(error) or "计数服务繁忙，请稍后重试"},
+                    headers={"Retry-After": "2"},
+                )
+                return
             traceback.print_exc()
             self.send_json(500, {"error": "本地模型识别失败，请查看识别服务日志"})
 

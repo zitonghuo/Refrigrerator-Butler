@@ -363,7 +363,7 @@ function reconcile(home, entries, now = Date.now()) {
     const group = batches.get(key);
     group.quantity = Math.round((group.quantity + item.quantity) * 1e6) / 1e6;
     group.items.push({
-      itemId: item.id, name: item.name, quantity: item.quantity,
+      itemId: item.id, name: item.name, quantity: item.quantity, version: item.version,
       location: item.location, expiry: item.expiry, band: band(item.expiry, now)
     });
   }
