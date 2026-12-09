@@ -2,7 +2,8 @@
   <view class="heading" style="margin:6rpx 0 8rpx">
     <view class="muted" style="font-size:23rpx">每批食材单独记录，标红为必填</view>
     <view class="row" style="gap:20rpx">
-      <button wx:if="{{rows.length > 1 || rows[0].name || rows[0].expiry}}" class="text-button danger" style="font-size:23rpx" bindtap="clearDraft" disabled="{{busy || loading}}">清空草稿</button>
+      <button wx:if="{{rows.length > 1 || rows[0].name || rows[0].expiry || rows[0].barcode}}" class="text-button danger" style="font-size:23rpx" bindtap="clearDraft" disabled="{{busy || loading}}">清空草稿</button>
+      <button class="text-button" bindtap="scanBarcode" disabled="{{busy || loading}}">扫条形码</button>
       <button class="text-button" bindtap="media" disabled="{{busy || loading}}">扫拍识别 ›</button>
     </view>
   </view>
@@ -29,6 +30,10 @@
         <text wx:if="{{item._ui}}" class="badge {{item._ui.isMissing?'missing':'ok'}}">{{item._ui.isMissing?'待补全':'已就绪'}}</text>
       </view>
       <button class="text-button danger" style="font-size:22rpx" data-index="{{index}}" bindtap="remove" disabled="{{busy}}">移除</button>
+    </view>
+
+    <view wx:if="{{item.barcodeHint}}" class="receipt-quote">
+      <text>{{item.barcodeHint}}</text>
     </view>
 
     <view class="label-row">

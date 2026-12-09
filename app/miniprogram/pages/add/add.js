@@ -1,5 +1,6 @@
 const { units, suggestedUnit, summarizeFoods, stepQuantity, addDaysIso } = require('../../utils/food-units');
 const api = require('../../utils/api');
+const barcodes = require('../../utils/barcodes');
 
 const blank = () => ({ name: '', quantity: '1', unit: '个', unitChosen: false, location: '冷藏', expiry: '', source: 'manual' });
 const stripRow = row => ({
@@ -9,6 +10,7 @@ const stripRow = row => ({
   location: row.location || '冷藏',
   expiry: row.expiry || '',
   source: row.source || 'manual',
+  ...(row.preserveName ? { preserveName: true } : {}),
   ...(row.mediaId ? { mediaId: row.mediaId } : {}),
 });
 const packRows = rows => typeof summarizeFoods === 'function'
@@ -40,7 +42,7 @@ Page({
     if (saveDraft) this.persist(packed.foods);
   },
   onShow() {
-    api.load(this, async auth => {
+    return api.load(this, async auth => {
       this.auth = auth;
       const draft = wx.getStorageSync('add-draft-v2');
       const initial = draft && draft.uid === auth.user.id && draft.homeId === auth.user.homeId && Array.isArray(draft.rows) && draft.rows.length
@@ -60,8 +62,64 @@ Page({
       expiry: r.expiry || '',
       source: r.source || 'manual',
       ...(r.mediaId ? { mediaId: r.mediaId } : {}),
+      ...(r.preserveName ? { preserveName: true } : {}),
+      ...(r.barcode ? { barcode: r.barcode, barcodeOrigin: r.barcodeOrigin || '', barcodeHint: r.barcodeHint || '' } : {}),
     }));
     wx.setStorageSync('add-draft-v2', { uid: this.auth.user.id, homeId: this.auth.user.homeId, rows });
+  },
+  applyScannedCode(rawCode) {
+    if (typeof barcodes.lookupBarcode !== 'function' || typeof barcodes.applyBarcodeToList !== 'function') return;
+    const homeId = this.auth && this.auth.user ? this.auth.user.homeId : '';
+    const match = barcodes.lookupBarcode(rawCode, homeId);
+    if (!match) {
+      this.setData({ error: '未识别到商品条形码（支持 EAN-13 / EAN-8 / UPC）。' });
+      return;
+    }
+    const res = barcodes.applyBarcodeToList(this.data.rows, match);
+    if (res.action === 'full') {
+      this.setData({ error: '一次最多录入 20 项食材，请先保存当前列表。' });
+      return;
+    }
+    this.syncRows(res.list, { error: '' });
+    const title = res.action === 'incremented'
+      ? (match.name || '条码商品') + ' 数量 +1'
+      : match.origin === 'new'
+        ? '已扫新条码，请填品名'
+        : '已填入：' + match.name;
+    wx.showToast({ title: title.slice(0, 14), icon: 'none' });
+  },
+  scanBarcode() {
+    if (this.data.busy || this.data.loading) return;
+    const runNativeScan = () => {
+      if (typeof wx.scanCode !== 'function') {
+        this.setData({ error: '当前环境不支持扫码，请手动输入食材名称。' });
+        return;
+      }
+      wx.scanCode({
+        onlyFromCamera: false,
+        scanType: ['barCode'],
+        success: res => this.applyScannedCode(res && res.result),
+        fail: err => {
+          if (err && /cancel/i.test(err.errMsg || '')) return;
+          this.setData({ error: '无法打开扫码，请检查微信相机权限后重试。' });
+        },
+      });
+    };
+    if (typeof api.isDemo === 'function' && api.isDemo() && Array.isArray(barcodes.DEMO_BARCODES) && typeof wx.showActionSheet === 'function') {
+      const items = [...barcodes.DEMO_BARCODES.map(b => b.label), '调用相机扫码'];
+      wx.showActionSheet({
+        itemList: items,
+        success: r => {
+          if (r.tapIndex < barcodes.DEMO_BARCODES.length) {
+            this.applyScannedCode(barcodes.DEMO_BARCODES[r.tapIndex].code);
+          } else {
+            runNativeScan();
+          }
+        },
+      });
+      return;
+    }
+    runNativeScan();
   },
   chooseUnit(e) {
     const index = Number(e.currentTarget.dataset.index);
@@ -160,7 +218,22 @@ Page({
         }
         return clean;
       });
+      const rawRows = this.data.rows.slice();
       await api.write('item.add', { items });
+      const homeId = this.auth && this.auth.user ? this.auth.user.homeId : '';
+      if (typeof barcodes.rememberBarcode === 'function') {
+        for (let i = 0; i < rawRows.length; i++) {
+          if (rawRows[i] && rawRows[i].barcode && items[i]) {
+            barcodes.rememberBarcode(homeId, {
+              code: rawRows[i].barcode,
+              name: items[i].name,
+              unit: items[i].unit,
+              location: items[i].location,
+              expiry: items[i].expiry,
+            });
+          }
+        }
+      }
       wx.removeStorageSync('add-draft-v2');
       this.syncRows([blank()], {}, false);
       wx.showToast({ title: '已入库' });

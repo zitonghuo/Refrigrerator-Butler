@@ -3,13 +3,14 @@ const emptyFoodSummary = () => ({ total: 0, missing: 0, uncertain: 0, ready: 0, 
 const api = require('../../utils/api');
 const config = require('../../config');
 const parseLabel = require('../../utils/label-parser');
+const barcodes = require('../../utils/barcodes');
 
 const invoke = (method, options) => new Promise((resolve, reject) => wx[method]({ ...options, success: resolve, fail: reject }));
 Page({
-  data: { units, locations: ['冷藏','冷冻','常温'], dayPresets: [3, 7, 14, 30], cloudEnabled: config.mediaCloudEnabled === true, demoMode: false, loading: false, busy: false, error: '', items: [], local: null, selected: '', preview: null, suggestion: null, foods: null, foodSummary: emptyFoodSummary(), attentionOnly: false, confirmed: false, itemId: '', status: '', videoFrames: [], videoSource: '', videoDecodeError: '', videoProgress: '' },
+  data: { units, locations: ['冷藏','冷冻','常温'], dayPresets: [3, 7, 14, 30], cloudEnabled: config.mediaCloudEnabled === true, demoMode: false, loading: false, busy: false, error: '', items: [], local: null, selected: '', preview: null, suggestion: null, foods: null, foodSummary: emptyFoodSummary(), missingQtyCount: 0, hasCollapsedFoods: false, attentionOnly: false, confirmed: false, itemId: '', status: '', videoFrames: [], videoSource: '', videoDecodeError: '', videoProgress: '' },
   setFoods(list, extra = {}, sort = false) {
     if (list == null) {
-      this.setData({ foods: null, foodSummary: emptyFoodSummary(), attentionOnly: false, ...extra });
+      this.setData({ foods: null, foodSummary: emptyFoodSummary(), missingQtyCount: 0, hasCollapsedFoods: false, attentionOnly: false, ...extra });
       return;
     }
     const ordered = sort && typeof sortFoodsForReview === 'function' ? sortFoodsForReview(list) : list;
@@ -25,7 +26,9 @@ Page({
     const nextAttentionOnly = packed.summary.attention > 0
       ? (extra.attentionOnly !== undefined ? extra.attentionOnly : this.data.attentionOnly)
       : false;
-    this.setData({ ...extra, foods: decorated, foodSummary: packed.summary, attentionOnly: nextAttentionOnly });
+    const missingQtyCount = decorated.filter(r => r._ui && r._ui.missingQty).length;
+    const hasCollapsedFoods = decorated.some(r => !r._expanded);
+    this.setData({ ...extra, foods: decorated, foodSummary: packed.summary, missingQtyCount, hasCollapsedFoods, attentionOnly: nextAttentionOnly });
   },
   toggleFoodExpand(e) {
     const index = Number(e.currentTarget.dataset.index);
@@ -38,6 +41,40 @@ Page({
       _expanded: row._ui ? row._ui.reviewState !== 'ready' : false,
     }));
     this.setFoods(list);
+  },
+  expandAllFoods() {
+    const list = (this.data.foods || []).map(row => ({ ...row, _expanded: true }));
+    this.setFoods(list);
+  },
+  fillMissingQtyOne() {
+    const foods = this.data.foods || [];
+    if (!foods.length) return;
+    let filled = 0;
+    const updated = foods.map(row => {
+      const missingQty = row._ui
+        ? row._ui.missingQty
+        : (row.quantity === '' || row.quantity == null || !(Number(row.quantity) > 0));
+      if (!missingQty) return row;
+      filled++;
+      return { ...row, quantity: 1 };
+    });
+    if (!filled) return;
+    this.setFoods(updated, {
+      confirmed: false,
+      error: '',
+      status: '已为 ' + filled + ' 项缺数量的食材补填 1，请核对数量与存放位置后入库。',
+    });
+    wx.showToast({ title: '已补填 ' + filled + ' 项', icon: 'none' });
+  },
+  cycleFoodLocation(e) {
+    const index = Number(e.currentTarget.dataset.index);
+    const locs = this.data.locations || ['冷藏', '冷冻', '常温'];
+    const list = (this.data.foods || []).map((row, i) => {
+      if (i !== index) return row;
+      const cur = locs.indexOf(row.location);
+      return { ...row, location: locs[(cur + 1) % locs.length] };
+    });
+    this.setFoods(list, { confirmed: false, error: '' });
   },
   toggleAttentionOnly() {
     this.setData({ attentionOnly: !this.data.attentionOnly });
@@ -65,6 +102,61 @@ Page({
     if (typeof addDaysIso !== 'function') return;
     const list = (this.data.foods || []).map((row, i) => i === index ? { ...row, expiry: addDaysIso(days) } : row);
     this.setFoods(list, { confirmed: false, error: '' });
+  },
+  applyScannedCode(rawCode) {
+    if (typeof barcodes.lookupBarcode !== 'function' || typeof barcodes.applyBarcodeToList !== 'function') return;
+    const auth = typeof api.current === 'function' ? api.current() : null;
+    const homeId = auth && auth.user ? auth.user.homeId : '';
+    const match = barcodes.lookupBarcode(rawCode, homeId);
+    if (!match) {
+      this.setData({ error: '未识别到商品条形码（支持 EAN-13 / EAN-8 / UPC）。' });
+      return;
+    }
+    const res = barcodes.applyBarcodeToList(this.data.foods || [], match);
+    if (res.action === 'full') {
+      this.setData({ error: '单次最多待核对 20 项食材，请先入库后再继续扫码。' });
+      return;
+    }
+    const status = res.action === 'incremented'
+      ? '条码 ' + match.code + ' 已累加数量，请核对后入库。'
+      : match.origin === 'new'
+        ? '已扫新条码 ' + match.code + '，请补全品名；本次入库后将自动记住。'
+        : '条码 ' + match.code + ' 命中' + match.originLabel + '：' + match.name + '，请核对后入库。';
+    this.setFoods(res.list, { confirmed: false, error: '', status }, true);
+    wx.showToast({ title: (res.action === 'incremented' ? '数量 +1' : match.name || '请补全品名').slice(0, 14), icon: 'none' });
+  },
+  scanBarcode() {
+    if (this.data.busy || this.data.loading) return;
+    const runNativeScan = () => {
+      if (typeof wx.scanCode !== 'function') {
+        this.setData({ error: '当前环境不支持扫码，可手动添加或拍小票。' });
+        return;
+      }
+      wx.scanCode({
+        onlyFromCamera: false,
+        scanType: ['barCode'],
+        success: res => this.applyScannedCode(res && res.result),
+        fail: err => {
+          if (err && /cancel/i.test(err.errMsg || '')) return;
+          this.setData({ error: '无法打开扫码，请检查微信相机权限后重试。' });
+        },
+      });
+    };
+    if (this.data.demoMode && Array.isArray(barcodes.DEMO_BARCODES) && typeof wx.showActionSheet === 'function') {
+      const items = [...barcodes.DEMO_BARCODES.map(b => b.label), '调用相机扫码'];
+      wx.showActionSheet({
+        itemList: items,
+        success: r => {
+          if (r.tapIndex < barcodes.DEMO_BARCODES.length) {
+            this.applyScannedCode(barcodes.DEMO_BARCODES[r.tapIndex].code);
+          } else {
+            runNativeScan();
+          }
+        },
+      });
+      return;
+    }
+    runNativeScan();
   },
   onLoad(query) { this.setData({ itemId: query.itemId || '' }); },
   onShow() {
@@ -470,6 +562,21 @@ Page({
       });
       if (!await api.ensure()) return;
       await api.write('item.add', { items });
+      const auth = typeof api.current === 'function' ? api.current() : null;
+      const homeId = auth && auth.user ? auth.user.homeId : '';
+      if (typeof barcodes.rememberBarcode === 'function') {
+        for (let i = 0; i < foods.length; i++) {
+          if (foods[i] && foods[i].barcode && items[i]) {
+            barcodes.rememberBarcode(homeId, {
+              code: foods[i].barcode,
+              name: items[i].name,
+              unit: items[i].unit,
+              location: items[i].location,
+              expiry: items[i].expiry,
+            });
+          }
+        }
+      }
       this.setFoods(null, { confirmed: false, status: '已将 ' + items.length + ' 项食材加入冰箱。' });
       wx.showToast({ title: '已入库' });
     });

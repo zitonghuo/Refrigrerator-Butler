@@ -368,6 +368,9 @@ function saveState(state) {
 }
 function enable(reset = false) {
   wx.setStorageSync(DEMO_FLAG_KEY, true);
+  if (reset) {
+    try { wx.removeStorageSync('barcode-book-v1-' + DEMO_HOME_ID); } catch { /* ignore */ }
+  }
   let state = reset ? null : wx.getStorageSync(DEMO_STATE_KEY);
   if (!state || !state.user) state = buildSeed(Date.now());
   saveState(state);
@@ -385,6 +388,7 @@ function disable() {
     wx.removeStorageSync(DEMO_STATE_KEY);
     wx.removeStorageSync('pending-v2-' + DEMO_UID);
     wx.removeStorageSync('snapshot-cache-v1-' + DEMO_UID);
+    wx.removeStorageSync('barcode-book-v1-' + DEMO_HOME_ID);
   } catch { /* ignore */ }
 }
 
@@ -463,7 +467,17 @@ function matchRecipes(home, data, nowMs) {
     for (const n of names) {
       const prev = stockMap.get(n);
       const expiring = b === 'urgent' || b === 'soon';
-      if (!prev || (expiring && !prev.expiring)) stockMap.set(n, { name: item.name, expiring, band: b });
+      if (!prev || (expiring && !prev.expiring)) {
+        stockMap.set(n, {
+          itemId: item.id,
+          name: item.name,
+          quantity: item.quantity,
+          unit: item.unit,
+          version: item.version,
+          expiring,
+          band: b,
+        });
+      }
     }
   }
   const hasIngredient = need => {
@@ -481,8 +495,18 @@ function matchRecipes(home, data, nowMs) {
     const missing = [];
     for (const need of r.main) {
       const hit = hasIngredient(need);
-      if (hit) matched.push({ need, name: hit.name, expiring: hit.expiring });
-      else missing.push(need);
+      if (hit) {
+        matched.push({
+          need,
+          itemId: hit.itemId,
+          name: hit.name,
+          quantity: hit.quantity,
+          unit: hit.unit,
+          version: hit.version,
+          band: hit.band,
+          expiring: hit.expiring,
+        });
+      } else missing.push(need);
     }
     list.push({
       id: r.id, name: r.name, category: r.category, minutes: r.minutes, servings: r.servings,

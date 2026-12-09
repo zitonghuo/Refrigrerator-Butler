@@ -161,7 +161,7 @@ function matchRecipes(recipes, items, options = {}) {
       const state = band(item.expiry, now);
       matched.push({
         need: need.name, itemId: item.id, name: item.name,
-        quantity: item.quantity, unit: item.unit, band: state,
+        quantity: item.quantity, unit: item.unit, version: item.version, band: state,
         expiring: state === 'urgent' || state === 'soon'
       });
     }

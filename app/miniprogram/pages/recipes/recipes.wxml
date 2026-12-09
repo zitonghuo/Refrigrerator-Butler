@@ -45,7 +45,11 @@
     <block wx:if="{{expanded[item.id]}}">
       <view class="steps" wx:for="{{item.steps}}" wx:for-item="step" wx:for-index="stepIndex" wx:key="*this">{{stepIndex+1}}. {{step}}</view>
     </block>
+    <button wx:if="{{!item.missing.length && item.matched.length}}" class="btn-tight" style="margin-top:14rpx" hover-class="tap-hover" data-id="{{item.id}}" bindtap="openCook" disabled="{{busy || loading}}">做好了，扣减主料库存</button>
     <button wx:if="{{item.missing.length}}" class="secondary btn-tight" style="margin-top:14rpx" hover-class="tap-hover" data-id="{{item.id}}" bindtap="buy" disabled="{{busy || loading}}">把缺少的食材加入采购</button>
+    <view wx:if="{{item.missing.length && item.matched.length}}" style="margin-top:10rpx;text-align:right">
+      <button class="text-button" style="font-size:22rpx" data-id="{{item.id}}" bindtap="openCook" disabled="{{busy || loading}}">已做完，扣减已有主料 ›</button>
+    </view>
   </view>
 
   <view wx:if="{{!loading && !error && !visible.length}}" class="panel empty">
@@ -53,4 +57,48 @@
     <view class="detail">可以切换到「差1样」或「灵感」看看，或调整忌口筛选。</view>
   </view>
   <view class="footnote">{{note}}</view>
+</view>
+
+<view wx:if="{{cookTarget}}" class="sheet-mask" bindtap="closeCook">
+  <view class="sheet-card" catchtap="noop">
+    <view class="sheet-handle"></view>
+    <view class="heading">
+      <view style="min-width:0;flex:1">
+        <view class="name" style="font-size:33rpx">做好「{{cookTarget.name}}」</view>
+        <view class="muted" style="margin-top:4rpx;font-size:22rpx">确认本次消耗的主料数量，取消勾选则不扣减</view>
+      </view>
+      <button class="text-button" style="color:#6E6E73" bindtap="closeCook" disabled="{{busy}}">取消</button>
+    </view>
+
+    <scroll-view scroll-y class="cook-scroll">
+      <view wx:for="{{cookRows}}" wx:key="itemId" class="cook-row {{!item.checked ? 'is-unchecked' : ''}}">
+        <view class="heading" style="gap:12rpx">
+          <view class="cook-check-wrap" data-index="{{index}}" bindtap="toggleCookRow">
+            <view class="cook-check {{item.checked ? 'active' : ''}}">{{item.checked ? '✓' : ''}}</view>
+            <view style="min-width:0">
+              <view class="name food-name" style="font-size:28rpx">{{item.name}}</view>
+              <view class="muted num" style="font-size:21rpx;margin-top:2rpx">当前 {{item.max}} {{item.unit}}{{item.expiring ? ' · 临期' : ''}}</view>
+            </view>
+          </view>
+          <button wx:if="{{item.checked}}" class="date-chip" style="height:44rpx;line-height:44rpx;padding:0 14rpx;font-size:21rpx" data-index="{{index}}" bindtap="fillCookAll" disabled="{{busy}}">全部</button>
+        </view>
+        <view wx:if="{{item.checked}}" class="stepper {{item.error ? 'is-missing' : ''}}" style="margin-top:12rpx">
+          <button class="step-btn" hover-class="tap-hover" data-index="{{index}}" data-delta="-1" bindtap="stepCookQty" disabled="{{busy}}">−</button>
+          <input type="digit" value="{{item.qty}}" placeholder="数量" data-index="{{index}}" bindinput="inputCookQty" disabled="{{busy}}"/>
+          <text class="muted" style="font-size:22rpx;padding-right:10rpx">{{item.unit}}</text>
+          <button class="step-btn plus" hover-class="tap-hover" data-index="{{index}}" data-delta="1" bindtap="stepCookQty" disabled="{{busy}}">+</button>
+        </view>
+        <view wx:if="{{item.error}}" class="submit-hint" style="text-align:left;margin:6rpx 4rpx 0">{{item.error}}</view>
+      </view>
+    </scroll-view>
+
+    <checkbox-group wx:if="{{cookWillClearCount}}" bindchange="toggleCookShop" style="margin:14rpx 0 18rpx">
+      <label class="agreement" style="font-size:24rpx;color:#0E7C7B">
+        <checkbox value="add" checked="{{cookAddShop}}" color="#0E7C7B" disabled="{{busy}}"/>
+        用完的 {{cookWillClearCount}} 项顺手加入采购清单
+      </label>
+    </checkbox-group>
+
+    <button style="margin:{{cookWillClearCount ? '0' : '18rpx 0 0'}}" hover-class="tap-hover" bindtap="confirmCook" loading="{{busy}}" disabled="{{busy || !cookSelectedCount || cookHasError}}">确认扣减 · {{cookSelectedCount}} 项</button>
+  </view>
 </view>

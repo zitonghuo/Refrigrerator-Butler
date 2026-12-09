@@ -16,6 +16,8 @@
     </button>
   </view>
 
+  <button class="secondary btn-tight" style="margin-bottom:14rpx" hover-class="tap-hover" bindtap="scanBarcode" disabled="{{busy || loading}}">扫商品条形码（内置品库 + 家庭记忆）</button>
+
   <view wx:if="{{demoMode}}" class="panel" style="padding:20rpx 24rpx;background:#EAF6F5;border:1rpx solid rgba(14,124,123,.22)">
     <view class="heading" style="margin-bottom:8rpx">
       <view class="name" style="font-size:26rpx;color:#0E7C7B">演示模式 · 一键示例识别</view>
@@ -26,6 +28,7 @@
       <button class="date-chip" style="background:#FFFFFF;color:#0E7C7B" data-sample="single" bindtap="demoRecognize" disabled="{{busy}}">单品辨认</button>
       <button class="date-chip" style="background:#FFFFFF;color:#0E7C7B" data-sample="receipt" bindtap="demoRecognize" disabled="{{busy}}">小票识别</button>
       <button class="date-chip" style="background:#FFFFFF;color:#0E7C7B" data-sample="video" bindtap="demoRecognize" disabled="{{busy}}">视频扫拍</button>
+      <button class="date-chip" style="background:#FFFFFF;color:#0E7C7B" bindtap="scanBarcode" disabled="{{busy}}">条码扫码</button>
     </view>
   </view>
 
@@ -127,13 +130,15 @@
         </view>
         <button wx:if="{{foodSummary.attention}}" class="chip {{attentionOnly?'active':''}}" bindtap="toggleAttentionOnly">{{attentionOnly ? '看全部' : '仅看待处理'}}</button>
       </view>
-      <view class="section-subbar" style="margin-top:12rpx">
-        <view class="row" style="gap:18rpx;justify-content:flex-start">
+      <view class="section-subbar" style="margin-top:12rpx;gap:12rpx;align-items:flex-start">
+        <view class="row" style="gap:16rpx;justify-content:flex-start;flex-wrap:wrap">
+          <button wx:if="{{missingQtyCount}}" class="text-button" style="font-size:22rpx" bindtap="fillMissingQtyOne" disabled="{{busy}}">缺数量补 1</button>
           <button wx:if="{{foodSummary.noDate}}" class="text-button" style="font-size:22rpx" bindtap="estimateAllFoods" disabled="{{busy}}">空日期自动估算</button>
           <button wx:if="{{foodSummary.attention}}" class="text-button" style="font-size:22rpx" bindtap="prioritizeFoods" disabled="{{busy}}">待处理置顶</button>
           <button wx:if="{{foodSummary.ready}}" class="text-button" style="font-size:22rpx" bindtap="collapseReadyFoods" disabled="{{busy}}">收起已就绪</button>
+          <button wx:if="{{hasCollapsedFoods}}" class="text-button" style="font-size:22rpx" bindtap="expandAllFoods" disabled="{{busy}}">展开全部</button>
         </view>
-        <text class="muted" style="font-size:21rpx">共 {{foods.length}} 项</text>
+        <text class="muted" style="font-size:21rpx;flex-shrink:0">共 {{foods.length}} 项</text>
       </view>
     </view>
 
@@ -148,7 +153,8 @@
                 {{item.quantity}} {{item.unit}} · {{item.location}} · {{item.expiry || (item.source === 'estimate' ? '自动估算' : '日期待补')}}
               </view>
             </view>
-            <view class="row-right">
+            <view class="row-right" style="gap:12rpx">
+              <button class="date-chip" style="height:44rpx;line-height:44rpx;padding:0 14rpx;font-size:21rpx" data-index="{{index}}" catchtap="cycleFoodLocation" disabled="{{busy}}">{{item.location}}</button>
               <text class="badge ok">已就绪</text>
               <text class="muted" style="font-size:22rpx">展开 ⌄</text>
             </view>
@@ -171,6 +177,9 @@
           <view wx:if="{{item.receiptLine}}" class="receipt-quote">
             <text>票面：{{item.receiptLine}}</text>
             <text wx:if="{{item.name.length === 1}}" class="hint-tag" style="margin-left:8rpx">疑似漏字</text>
+          </view>
+          <view wx:if="{{item.barcodeHint}}" class="receipt-quote">
+            <text>{{item.barcodeHint}}</text>
           </view>
           <view wx:if="{{item.countNote}}" class="count-note {{item._ui && item._ui.isUncertain ? 'warn' : ''}}">{{item.countNote}}</view>
 
