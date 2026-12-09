@@ -10,7 +10,7 @@
   display: block;
   white-space: pre-wrap;
   padding: 20rpx;
-  background: #F2F2F7;
+  background: #F3EFE8;
   font-size: 23rpx;
   max-height: 360rpx;
   overflow: auto;

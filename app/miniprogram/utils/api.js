@@ -280,6 +280,9 @@ function exitDemo() {
 function demoSample(kind) {
   return demo && typeof demo.getVisionSample === 'function' ? demo.getVisionSample(kind) : null;
 }
+function demoTriggerReminder(nowMs) {
+  return isDemo() && demo && typeof demo.triggerReminder === 'function' ? demo.triggerReminder(nowMs) : null;
+}
 
 function clearLocal() {
   const auth = current();
@@ -358,7 +361,7 @@ module.exports = {
   session, invalidateSession, current, clearLocal, ensure,
   readCachedSnapshot, writeCachedSnapshot, fetchSnapshot,
   setUndo, peekUndo, clearUndo, performUndo,
-  isDemo, enterDemo, resetDemo, exitDemo, demoSample,
+  isDemo, enterDemo, resetDemo, exitDemo, demoSample, demoTriggerReminder,
   decorate, message, load, run,
   SESSION_TTL_MS, UNDO_TTL_MS,
 };

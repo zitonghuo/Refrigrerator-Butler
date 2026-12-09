@@ -13,22 +13,38 @@
   <block wx:if="{{report}}">
     <view wx:if="{{report.partial}}" class="notice">这段时间的历史记录不完整，以下只统计已有记录。</view>
 
-    <view wx:if="{{ratio}}" class="panel">
-      <view class="health-label">食材利用率（按操作次数）</view>
+    <view wx:if="{{ratio}}" class="health-card {{ratio.tone}}">
+      <view class="heading" style="margin-bottom:8rpx">
+        <view class="health-label">冰箱健康成绩单 · {{ratio.periodLabel}}</view>
+        <text class="health-grade {{ratio.tone}}">{{ratio.grade}}</text>
+      </view>
       <view class="health-hero-row">
         <text class="health-big num">{{ratio.consumePct}}%</text>
-        <text class="badge {{ratio.discardPct >= 30 ? 'missing' : ratio.discardPct > 0 ? 'warn' : 'ok'}}">{{ratio.discardPct === 0 ? '零丢弃' : ('丢弃 ' + ratio.discardPct + '%')}}</text>
+        <text class="health-unit">食材利用率</text>
       </view>
+      <view class="health-headline">{{ratio.headline}}</view>
       <view class="split-track">
-        <view wx:if="{{ratio.consumePct}}" class="split-seg bar-teal" style="width:{{ratio.consumePct}}%">
+        <view wx:if="{{ratio.consumePct}}" class="split-seg bar-mint" style="width:{{ratio.consumePct}}%">
           <text wx:if="{{ratio.consumePct >= 18}}" class="split-text">{{ratio.consumePct}}%</text>
         </view>
         <view wx:if="{{ratio.discardPct}}" class="split-seg bar-coral" style="width:{{ratio.discardPct}}%">
           <text wx:if="{{ratio.discardPct >= 16}}" class="split-text">{{ratio.discardPct}}%</text>
         </view>
       </view>
-      <view class="health-sub num">消耗 {{ratio.consumeCnt}} 次 · 丢弃 {{ratio.discardCnt}} 次</view>
-      <view wx:if="{{ratio.nearCnt}}" class="muted" style="margin-top:6rpx;font-size:22rpx">已优先消耗临期食材 {{ratio.nearCnt}} 次</view>
+      <view class="health-metrics">
+        <view class="health-metric">
+          <text class="health-metric-num num" style="color:#0E7C7B">{{ratio.consumeCnt}}</text>
+          <text class="health-metric-label">消耗次数</text>
+        </view>
+        <view class="health-metric">
+          <text class="health-metric-num num" style="color:#D97724">{{ratio.nearCnt}}</text>
+          <text class="health-metric-label">临期救回</text>
+        </view>
+        <view class="health-metric">
+          <text class="health-metric-num num" style="color:{{ratio.discardCnt ? '#D94136' : '#2F9E66'}}">{{ratio.discardCnt}}</text>
+          <text class="health-metric-label">丢弃次数</text>
+        </view>
+      </view>
     </view>
 
     <view wx:if="{{chartDays.length}}" class="panel">

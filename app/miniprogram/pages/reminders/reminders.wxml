@@ -1,1 +1,111 @@
-<view class="wrap"><view class="eyebrow">不用每天记着打开冰箱账本</view><view class="title">微信到期提醒</view><view wx:if="{{error}}" class="error">{{error}}<button bindtap="refresh" disabled="{{busy}}">重新加载</button></view><view wx:if="{{loading}}" class="detail">正在读取提醒状态…</view><view class="panel"><view class="section-title">订阅下一次临期提醒</view><view class="detail">同意后，在未来 7 天内有今天或 3 天内到期的食材时，向你的微信发送一次提醒。每天北京时间 9:00–20:00 的定时检查时段处理，最多每天一条。没有临期食材就不发送。</view><view class="detail">一次订阅不是永久通知。收到后需再次主动订阅。具体能否送达以微信授权和平台处理结果为准。</view><view wx:if="{{!ready && !loading}}" class="notice">微信提醒正在开通，暂时可以在“今日待办”查看临期食材。</view><button wx:if="{{ready}}" bindtap="subscribe" disabled="{{busy || loading || pending}}" loading="{{busy}}">{{pending?'已登记，等待下次临期检查':'在微信中订阅一次提醒'}}</button><button wx:if="{{pending}}" class="secondary" bindtap="cancel" disabled="{{busy}}">取消待发送提醒</button><view class="detail">{{lastText}}</view></view><view class="detail">退出家庭或注销账号后不会继续安排该家庭的提醒。已经提交微信的消息可能仍会送达；消息不展示具体食材名称，打开后需验证当前家庭权限。</view></view>
+<view class="wrap">
+  <view class="eyebrow">不用每天记着打开冰箱账本</view>
+  <view class="title">微信到期提醒</view>
+
+  <view wx:if="{{error}}" class="error">
+    {{error}}
+    <button class="secondary btn-tight" bindtap="refresh" disabled="{{busy}}">重新加载</button>
+  </view>
+  <view wx:if="{{loading && !ready && !expiringCount}}" class="detail">正在读取提醒状态…</view>
+
+  <view class="reminder-hero {{expiringCount ? 'has-expiring' : ''}}">
+    <view class="heading" style="margin-bottom:10rpx">
+      <text class="rem-pill {{pending ? 'active' : ready ? 'ready' : 'off'}}">
+        {{pending ? '已登记 · 等待检查' : demoMode ? '演示模式可体验' : ready ? '可订阅提醒' : '云端待开通'}}
+      </text>
+      <button class="text-button" style="font-size:22rpx" bindtap="openToday">今日待办 ›</button>
+    </view>
+    <view class="rem-hero-title num">
+      {{expiringCount ? ('当前有 ' + expiringCount + ' 批临期食材') : '当前暂无临期食材'}}
+    </view>
+    <view class="rem-hero-sub">
+      {{expiringCount ? ('今天到期 ' + urgentCount + ' 批 · 3 天内到期 ' + soonCount + ' 批；定时检查命中时将发送一次提醒。') : '冰箱里的食材都很新鲜，即使订阅了也不会打扰发送。'}}
+    </view>
+    <view wx:if="{{expiringSample.length}}" class="rem-tags">
+      <text wx:for="{{expiringSample}}" wx:key="id" class="rem-tag {{item.band}}">{{item.name}}</text>
+    </view>
+  </view>
+
+  <view class="panel">
+    <view class="heading" style="margin-bottom:8rpx">
+      <view class="section-title">订阅下一次临期提醒</view>
+      <text wx:if="{{expiresText}}" class="muted num" style="font-size:21rpx">有效至 {{expiresText}}</text>
+    </view>
+    <view class="detail">同意后，未来 7 天内每天北京时间 09:00、18:00 定时检查；发现今天或 3 天内到期食材时发送一次服务通知，每天最多一条，无临期不发送。</view>
+    <view class="detail" style="margin-top:4rpx">微信一次性订阅收到后需再次主动订阅；不自动续订，也不推送广告。</view>
+
+    <view wx:if="{{!ready && !loading}}" class="notice">
+      云函数尚未开启提醒开关（REMINDERS_READY），暂时可在「今日待办」查看临期清单；管理员在微信控制台开启模板并部署定时触发器后即可生效。
+    </view>
+
+    <button wx:if="{{ready && !pending}}" class="btn-tight" style="margin-top:16rpx" hover-class="tap-hover" bindtap="subscribe" disabled="{{busy || loading}}" loading="{{busy}}">
+      {{demoMode ? '模拟订阅一次提醒' : '在微信中订阅一次提醒'}}
+    </button>
+
+    <block wx:if="{{pending}}">
+      <view class="status-bar" style="margin-top:14rpx">已登记一次临期提醒，等待定时检查窗口自动发送。</view>
+      <button wx:if="{{demoMode}}" class="btn-tight" style="margin-top:12rpx" hover-class="tap-hover" bindtap="simulateTrigger" disabled="{{busy || loading}}">
+        立即模拟定时检查并推送
+      </button>
+      <button class="secondary btn-tight" hover-class="tap-hover" bindtap="cancel" disabled="{{busy}}">取消待发送提醒</button>
+    </block>
+
+    <view wx:if="{{lastText}}" class="rem-last">
+      <text>{{lastText}}</text>
+      <text wx:if="{{lastAtText}}" class="muted num"> · {{lastAtText}}</text>
+    </view>
+  </view>
+
+  <view class="group-caption">
+    <text>微信服务通知样式预览</text>
+    <text class="muted" style="font-weight:400">{{preview.isLive ? '按当前库存实时生成' : '示例预览'}}</text>
+  </view>
+  <view class="wx-card" hover-class="tap-hover" bindtap="openToday">
+    <view class="wx-card-head">
+      <view class="wx-dot"></view>
+      <text class="wx-app">小满冰箱 · 服务通知</text>
+      <text class="wx-meta">09:00 / 18:00 检查</text>
+    </view>
+    <view class="wx-card-title">临期食材提醒</view>
+    <view class="wx-row"><text class="wx-k">食材名称</text><text class="wx-v">{{preview.title}}</text></view>
+    <view class="wx-row"><text class="wx-k">到期时间</text><text class="wx-v num">{{preview.expiry}}</text></view>
+    <view class="wx-row"><text class="wx-k">临期批次</text><text class="wx-v num">{{preview.batches}} 批</text></view>
+    <view class="wx-row"><text class="wx-k">剩余天数</text><text class="wx-v num">{{preview.days}} 天</text></view>
+    <view class="wx-row"><text class="wx-k">温馨提示</text><text class="wx-v">{{preview.note}}</text></view>
+    <view class="wx-card-foot">
+      <text>点击进入「今日待办」查看明细</text>
+      <text class="wx-arrow">›</text>
+    </view>
+  </view>
+
+  <view class="panel" style="padding:22rpx 26rpx">
+    <view class="section-title" style="font-size:26rpx;margin-bottom:8rpx">隐私与发送规则</view>
+    <view class="detail" style="margin:0">为保护家庭饮食隐私，通知正文只汇总临期批次数和最早到期日，不暴露具体食材名称；打开小程序后会重新校验当前家庭成员权限。退出家庭或注销账号后自动停止安排提醒。</view>
+  </view>
+</view>
+
+<view wx:if="{{demoNotice}}" class="sheet-mask" bindtap="dismissDemoNotice">
+  <view class="sheet-card" catchtap="noop">
+    <view class="sheet-handle"></view>
+    <view class="heading" style="margin-bottom:14rpx">
+      <text class="rem-pill active">仿真微信服务通知（演示模式）</text>
+      <button class="text-button" style="color:#6F685F" bindtap="dismissDemoNotice">关闭</button>
+    </view>
+    <view class="wx-card" style="margin:0 0 18rpx;box-shadow:none;background:#FAF8F4">
+      <view class="wx-card-head">
+        <view class="wx-dot"></view>
+        <text class="wx-app">小满冰箱 · 刚刚送达</text>
+      </view>
+      <view class="wx-card-title">临期食材提醒</view>
+      <view class="wx-row"><text class="wx-k">食材名称</text><text class="wx-v">{{demoNotice.title}}</text></view>
+      <view class="wx-row"><text class="wx-k">到期时间</text><text class="wx-v num">{{demoNotice.expiry}}</text></view>
+      <view class="wx-row"><text class="wx-k">临期批次</text><text class="wx-v num">{{demoNotice.batches}} 批</text></view>
+      <view class="wx-row"><text class="wx-k">剩余天数</text><text class="wx-v num">{{demoNotice.days}} 天</text></view>
+      <view class="wx-row"><text class="wx-k">温馨提示</text><text class="wx-v">{{demoNotice.note}}</text></view>
+    </view>
+    <view wx:if="{{demoNotice.sampleText}}" class="muted" style="font-size:22rpx;margin-bottom:18rpx">
+      本次命中的临期批次包含：{{demoNotice.sampleText}}（仅页内演示说明，微信正文不泄露品名）。一次性订阅已消费，如需下次通知可再次订阅。
+    </view>
+    <button style="margin:0" hover-class="tap-hover" bindtap="openToday">打开「今日待办」处理临期</button>
+  </view>
+</view>

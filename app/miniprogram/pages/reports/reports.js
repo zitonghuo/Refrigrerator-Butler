@@ -52,6 +52,33 @@ Page({
       const nearCnt = (r.totals && r.totals.nearExpiryConsumed && r.totals.nearExpiryConsumed.count) || 0;
       const outcomeTotal = consumeCnt + discardCnt;
       const consumePct = outcomeTotal > 0 ? Math.round((consumeCnt / outcomeTotal) * 100) : 0;
+      const periodLabel = this.data.days === 30 ? '近 30 天' : '近 7 天';
+      let grade = '表现很棒';
+      let tone = 'ok';
+      let headline = '大部分食材都在新鲜期吃完啦，继续保持。';
+      if (discardCnt === 0 && nearCnt > 0) {
+        grade = '零浪费';
+        tone = 'ok';
+        headline = periodLabel + '零丢弃，已优先救回 ' + nearCnt + ' 份临期食材。';
+      } else if (discardCnt === 0) {
+        grade = '零丢弃';
+        tone = 'ok';
+        headline = periodLabel + '零丢弃，冰箱里的食材都被好好吃掉了。';
+      } else if (consumePct >= 80) {
+        grade = '利用率优秀';
+        tone = 'ok';
+        headline = nearCnt > 0
+          ? '食材利用率很高，已优先消化 ' + nearCnt + ' 份临期食材。'
+          : '绝大部分食材都在新鲜期消化，节奏很稳。';
+      } else if (consumePct >= 60) {
+        grade = '仍有空间';
+        tone = 'warn';
+        headline = '试试多用菜谱页的「优先清临期」，能进一步减少损耗。';
+      } else {
+        grade = '注意减损';
+        tone = 'danger';
+        headline = '丢弃占比偏高，建议少量勤买，优先安排快到期食材。';
+      }
       const ratio = outcomeTotal > 0 ? {
         consumeCnt,
         discardCnt,
@@ -59,6 +86,10 @@ Page({
         outcomeTotal,
         consumePct,
         discardPct: 100 - consumePct,
+        grade,
+        tone,
+        headline,
+        periodLabel,
       } : null;
 
       const byDay = Array.isArray(r.byDay) ? r.byDay : [];

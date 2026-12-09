@@ -47,13 +47,31 @@ function decorateRecipe(r) {
   if (r.category) metaParts.push(r.category);
   if (r.difficulty) metaParts.push('难度 ' + r.difficulty);
   if (r.calories) metaParts.push('约 ' + r.calories + ' kcal');
-  if (typeof r.coverage === 'number') metaParts.push('匹配 ' + Math.round(r.coverage * 100) + '%');
+  const coveragePct = typeof r.coverage === 'number' ? Math.max(0, Math.min(100, Math.round(r.coverage * 100))) : 0;
+  if (typeof r.coverage === 'number') metaParts.push('匹配 ' + coveragePct + '%');
+  const matchedPills = (r.matched || []).map(m => ({
+    label: typeof m === 'string' ? m : (m.need || m.name || ''),
+    expiring: Boolean(m && m.expiring),
+  })).filter(p => p.label);
+  const missingPills = (r.missing || []).map(name => ({ label: String(name || '') })).filter(p => p.label);
   return {
     ...r,
+    coveragePct,
+    matchedPills,
+    missingPills,
     metaText: metaParts.join(' · '),
     matchedText: (r.matched || []).map(m => (m.expiring ? (m.need || m.name) + '(临期)' : (m.need || m))).join('、') || '暂无',
     missingText: (r.missing || []).join('、') || '无需补充',
   };
+}
+
+function pickSpotlight(ready, almost) {
+  const readyExp = (ready || []).find(r => r.expiring > 0);
+  if (readyExp) return { ...readyExp, spotlightLabel: '今日清临期推荐', spotlightTone: 'warn' };
+  if (ready && ready.length) return { ...ready[0], spotlightLabel: '今日主推 · 马上可做', spotlightTone: 'ok' };
+  const almostExp = (almost || []).find(r => r.expiring > 0);
+  if (almostExp) return { ...almostExp, spotlightLabel: '差 1 样 · 清临期灵感', spotlightTone: 'warn' };
+  return null;
 }
 
 function parseExclude(text) {
@@ -104,6 +122,7 @@ Page({
     tabChosen: false,
     stats: { ready: 0, almost: 0, inspiration: 0, total: 0 },
     buckets: { ready: [], almost: [], inspiration: [], all: [] },
+    spotlight: null,
     visible: [],
     expanded: {},
     note: '',
@@ -146,6 +165,7 @@ Page({
       }
       this.setData({
         buckets,
+        spotlight: pickSpotlight(ready, almost),
         tab,
         visible: buckets[tab] || [],
         stats: {

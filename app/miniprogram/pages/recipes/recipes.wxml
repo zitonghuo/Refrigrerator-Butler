@@ -22,6 +22,33 @@
     <view wx:if="{{excludeText}}" class="muted" style="font-size:21rpx;margin-top:10rpx">已排除：{{excludeText}}</view>
   </view>
 
+  <view wx:if="{{spotlight && !loading}}" class="recipe-spotlight {{spotlight.spotlightTone}}">
+    <view class="heading" style="margin-bottom:8rpx">
+      <text class="spot-eyebrow">{{spotlight.spotlightLabel}}</text>
+      <text class="spot-time num">约 {{spotlight.minutes}} 分钟</text>
+    </view>
+    <view class="spot-title">{{spotlight.name}}</view>
+    <view wx:if="{{spotlight.metaText}}" class="spot-meta">{{spotlight.metaText}}</view>
+    <view class="ing-cloud">
+      <text wx:for="{{spotlight.matchedPills}}" wx:for-item="p" wx:key="label" class="ing-pill {{p.expiring ? 'expiring' : 'have'}}">{{p.label}}{{p.expiring ? ' · 临期' : ''}}</text>
+      <text wx:for="{{spotlight.missingPills}}" wx:for-item="p" wx:key="label" class="ing-pill miss">+ {{p.label}}</text>
+    </view>
+    <view class="row" style="margin-top:16rpx;gap:14rpx">
+      <button wx:if="{{!spotlight.missing.length && spotlight.matched.length}}" class="field btn-tight" style="margin:0" hover-class="tap-hover" data-id="{{spotlight.id}}" bindtap="openCook" disabled="{{busy || loading}}">做好了，扣减库存</button>
+      <button wx:elif="{{spotlight.missing.length}}" class="field secondary btn-tight" style="margin:0" hover-class="tap-hover" data-id="{{spotlight.id}}" bindtap="buy" disabled="{{busy || loading}}">缺少主料加采购</button>
+      <button wx:if="{{spotlight.steps.length}}" class="ghost-btn btn-tight" style="margin:0;width:auto;padding:0 26rpx;background:rgba(255,255,255,0.82)" hover-class="tap-hover" data-id="{{spotlight.id}}" bindtap="toggleSteps">{{expanded[spotlight.id] ? '收起做法' : '看做法'}}</button>
+    </view>
+    <view wx:if="{{expanded[spotlight.id] && spotlight.steps.length}}" class="step-timeline" style="margin-top:18rpx">
+      <view class="step-item" wx:for="{{spotlight.steps}}" wx:for-item="step" wx:for-index="stepIndex" wx:key="*this">
+        <view class="step-rail">
+          <view class="step-num num">{{stepIndex+1}}</view>
+          <view wx:if="{{stepIndex < spotlight.steps.length - 1}}" class="step-line"></view>
+        </view>
+        <view class="step-body">{{step}}</view>
+      </view>
+    </view>
+  </view>
+
   <view class="seg-track">
     <button class="{{tab==='ready'?'active':''}}" data-tab="ready" bindtap="switchTab">可做 {{stats.ready}}</button>
     <button class="{{tab==='almost'?'active':''}}" data-tab="almost" bindtap="switchTab">差1样 {{stats.almost}}</button>
@@ -32,21 +59,45 @@
   <view wx:if="{{error}}" class="error">{{error}}<button class="secondary btn-tight" bindtap="refresh">重试</button></view>
   <view wx:if="{{loading && !visible.length}}" class="detail">正在匹配食材…</view>
 
-  <view class="panel" wx:for="{{visible}}" wx:key="id">
-    <view class="heading">
-      <view class="name food-name">{{item.name}}</view>
-      <text class="badge">约 {{item.minutes}} 分钟</text>
+  <view class="panel recipe-card" wx:for="{{visible}}" wx:key="id">
+    <view class="heading" style="align-items:flex-start">
+      <view style="min-width:0;flex:1">
+        <view class="recipe-top-tags">
+          <text wx:if="{{item.category}}" class="cat-pill">{{item.category}}</text>
+          <text wx:if="{{item.expiring}}" class="badge urgent">优先清临期 ×{{item.expiring}}</text>
+        </view>
+        <view class="name food-name" style="font-size:33rpx;margin-top:6rpx">{{item.name}}</view>
+      </view>
+      <text class="badge num" style="margin-top:4rpx">约 {{item.minutes}} 分钟</text>
     </view>
-    <view wx:if="{{item.expiring}}" style="margin:10rpx 0 4rpx"><text class="badge urgent">优先清临期 ×{{item.expiring}}</text></view>
-    <view wx:if="{{item.metaText}}" class="muted" style="margin-top:8rpx;font-size:22rpx">{{item.metaText}}</view>
-    <view class="detail" style="margin:10rpx 0 4rpx">已有：{{item.matchedText}}</view>
-    <view class="detail" style="margin:0 0 8rpx">还缺：{{item.missingText}}</view>
-    <button wx:if="{{item.steps.length}}" class="text-button" style="font-size:23rpx" data-id="{{item.id}}" bindtap="toggleSteps">{{expanded[item.id] ? '收起做法步骤 ⌃' : '展开做法步骤（' + item.steps.length + ' 步） ⌄'}}</button>
-    <block wx:if="{{expanded[item.id]}}">
-      <view class="steps" wx:for="{{item.steps}}" wx:for-item="step" wx:for-index="stepIndex" wx:key="*this">{{stepIndex+1}}. {{step}}</view>
-    </block>
-    <button wx:if="{{!item.missing.length && item.matched.length}}" class="btn-tight" style="margin-top:14rpx" hover-class="tap-hover" data-id="{{item.id}}" bindtap="openCook" disabled="{{busy || loading}}">做好了，扣减主料库存</button>
-    <button wx:if="{{item.missing.length}}" class="secondary btn-tight" style="margin-top:14rpx" hover-class="tap-hover" data-id="{{item.id}}" bindtap="buy" disabled="{{busy || loading}}">把缺少的食材加入采购</button>
+
+    <view class="cov-row">
+      <view class="cov-track">
+        <view class="cov-fill {{item.missing.length === 0 ? 'full' : ''}}" style="width:{{item.coveragePct}}%"></view>
+      </view>
+      <text class="cov-label num">匹配 {{item.coveragePct}}%{{item.difficulty ? ' · ' + item.difficulty : ''}}{{item.calories ? ' · ' + item.calories + ' kcal' : ''}}</text>
+    </view>
+
+    <view class="ing-cloud">
+      <text wx:for="{{item.matchedPills}}" wx:for-item="p" wx:key="label" class="ing-pill {{p.expiring ? 'expiring' : 'have'}}">{{p.label}}{{p.expiring ? ' · 临期' : ''}}</text>
+      <text wx:for="{{item.missingPills}}" wx:for-item="p" wx:key="label" class="ing-pill miss">+ {{p.label}}</text>
+    </view>
+
+    <view class="recipe-step-bar">
+      <button wx:if="{{item.steps.length}}" class="text-button" style="font-size:23rpx" data-id="{{item.id}}" bindtap="toggleSteps">{{expanded[item.id] ? '收起做法步骤 ⌃' : '展开做法步骤（' + item.steps.length + ' 步） ⌄'}}</button>
+    </view>
+    <view wx:if="{{expanded[item.id] && item.steps.length}}" class="step-timeline">
+      <view class="step-item" wx:for="{{item.steps}}" wx:for-item="step" wx:for-index="stepIndex" wx:key="*this">
+        <view class="step-rail">
+          <view class="step-num num">{{stepIndex+1}}</view>
+          <view wx:if="{{stepIndex < item.steps.length - 1}}" class="step-line"></view>
+        </view>
+        <view class="step-body">{{step}}</view>
+      </view>
+    </view>
+
+    <button wx:if="{{!item.missing.length && item.matched.length}}" class="btn-tight" style="margin-top:16rpx" hover-class="tap-hover" data-id="{{item.id}}" bindtap="openCook" disabled="{{busy || loading}}">做好了，扣减主料库存</button>
+    <button wx:if="{{item.missing.length}}" class="secondary btn-tight" style="margin-top:16rpx" hover-class="tap-hover" data-id="{{item.id}}" bindtap="buy" disabled="{{busy || loading}}">把缺少的食材加入采购</button>
     <view wx:if="{{item.missing.length && item.matched.length}}" style="margin-top:10rpx;text-align:right">
       <button class="text-button" style="font-size:22rpx" data-id="{{item.id}}" bindtap="openCook" disabled="{{busy || loading}}">已做完，扣减已有主料 ›</button>
     </view>

@@ -10,6 +10,7 @@ const POLICY = '2026-10-27-reminders';
 const CONSENT = 'zhipu-photo-2026-10-27';
 const COUNT_CONSENT = 'zhipu-count-photo-2026-11-23';
 const VIDEO_CONSENT = 'zhipu-video-2026-12-07';
+const DEMO_REMINDER_TEMPLATE_ID = 'demo-template-fridge-expiry-v1';
 
 const DAY_MS = 86400000;
 const BJ_OFFSET = 8 * 3600000;
@@ -698,22 +699,56 @@ async function handle(action, data = {}, key) {
       out = reconcile(home, entries, now);
       break;
     }
-    case 'reminder.status':
+    case 'reminder.status': {
+      const r = user.reminder || {};
+      const pending = r.state === 'pending' && r.expiresAt > now && (!r.homeId || r.homeId === user.homeId);
       out = {
-        ready: false,
-        templateId: '',
-        pending: user.reminder && user.reminder.state === 'pending',
-        lastResult: (user.reminder && user.reminder.result) || '',
-        note: '本地演示模式不推送真实微信订阅消息。',
+        ready: true,
+        demo: true,
+        templateId: DEMO_REMINDER_TEMPLATE_ID,
+        pending,
+        expiresAt: pending ? r.expiresAt : 0,
+        lastResult: r.result || '',
+        lastAt: r.finishedAt || 0,
+        lastMessage: r.lastMessage || null,
+        note: '本地演示模式支持完整模拟订阅与触发预览（不向真实微信服务器发送通知）。',
       };
       break;
-    case 'reminder.subscribe':
-      throw fail('REMINDER_SETUP', '本地演示模式暂未接入微信订阅消息模板。');
-    case 'reminder.cancel':
-      user.reminder = { state: 'off', result: 'cancelled' };
+    }
+    case 'reminder.subscribe': {
+      needHome();
+      check(data && data.accepted === true && data.templateId === DEMO_REMINDER_TEMPLATE_ID, 'INVALID', '请先确认本次提醒订阅授权');
+      const prevMsg = user.reminder && user.reminder.lastMessage ? user.reminder.lastMessage : null;
+      const expiresAt = now + 7 * DAY_MS;
+      user.reminder = {
+        state: 'pending',
+        templateId: DEMO_REMINDER_TEMPLATE_ID,
+        homeId: home.id,
+        expiresAt,
+        result: '',
+        finishedAt: 0,
+        lastMessage: prevMsg,
+      };
+      mutated = true;
+      out = {
+        ready: true,
+        demo: true,
+        templateId: DEMO_REMINDER_TEMPLATE_ID,
+        pending: true,
+        expiresAt,
+        lastResult: '',
+        lastAt: 0,
+        lastMessage: prevMsg,
+      };
+      break;
+    }
+    case 'reminder.cancel': {
+      const prevMsg = user.reminder && user.reminder.lastMessage ? user.reminder.lastMessage : null;
+      user.reminder = { state: 'off', result: 'cancelled', finishedAt: now, lastMessage: prevMsg };
       mutated = true;
       out = { ok: true };
       break;
+    }
     case 'account.export':
       needHome();
       out = {
@@ -969,15 +1004,57 @@ async function handle(action, data = {}, key) {
   return clone(out);
 }
 
+function triggerReminder(nowMs = Date.now()) {
+  const state = loadState();
+  const user = state.user;
+  const home = user && user.homeId && state.home && state.home.id === user.homeId ? state.home : null;
+  const r = (user && user.reminder) || {};
+  if (!home || r.state !== 'pending' || !(r.expiresAt > nowMs)) {
+    return { dispatched: false, reason: 'NOT_SUBSCRIBED', message: '当前尚未登记待发送的提醒，请先点击订阅。' };
+  }
+  const foods = (home.items || [])
+    .filter(i => i.quantity > 0 && ['urgent', 'soon'].includes(band(i.expiry, nowMs)))
+    .sort((a, b) => String(a.expiry || '').localeCompare(String(b.expiry || '')));
+  if (!foods.length) {
+    return {
+      dispatched: false,
+      reason: 'NO_EXPIRING',
+      message: '当前冰箱里没有今天或 3 天内到期的食材，按静默规则本次不会发送打扰通知。',
+    };
+  }
+  const today = dayKey(nowMs);
+  const days = Math.max(0, Math.round((Date.parse(foods[0].expiry + 'T00:00:00Z') - Date.parse(today + 'T00:00:00Z')) / DAY_MS));
+  const payload = {
+    title: '冰箱临期食材',
+    expiry: foods[0].expiry,
+    batches: foods.length,
+    days,
+    note: '数量按临期批次计，请及时查看',
+    sentAt: nowMs,
+    sampleNames: foods.slice(0, 3).map(f => f.name),
+  };
+  user.reminder = {
+    state: 'off',
+    result: 'sent',
+    finishedAt: nowMs,
+    lastSentDay: today,
+    lastMessage: payload,
+  };
+  saveState(state);
+  return { dispatched: true, message: payload };
+}
+
 module.exports = {
   DEMO_FLAG_KEY,
   DEMO_STATE_KEY,
   DEMO_UID,
+  DEMO_REMINDER_TEMPLATE_ID,
   isEnabled,
   enable,
   reset,
   disable,
   handle,
   getVisionSample,
+  triggerReminder,
   buildSeed,
 };

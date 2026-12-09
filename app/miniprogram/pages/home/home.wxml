@@ -1,10 +1,4 @@
 <view class="wrap">
-  <view class="eyebrow">{{home.name || '一家人的食材账本'}}</view>
-  <view class="heading" style="margin-bottom:14rpx">
-    <view class="title">我的冰箱</view>
-    <button class="icon-circle-btn" hover-class="tap-hover" bindtap="add" aria-label="手动添加">＋</button>
-  </view>
-
   <view wx:if="{{demoMode}}" class="demo-bar">
     <text>本地演示模式 · 仅本机数据</text>
     <view class="demo-bar-actions">
@@ -25,6 +19,63 @@
   <view wx:if="{{offlineLabel}}" class="offline-bar">
     <text class="num">{{offlineLabel}} · 仅可离线浏览</text>
     <button class="text-button" bindtap="forceRefresh" disabled="{{loading || busy}}">重试</button>
+  </view>
+
+  <view class="kitchen-hero">
+    <view class="heading" style="align-items:flex-start">
+      <view style="min-width:0;flex:1">
+        <view class="kitchen-greeting-row">
+          <text class="kitchen-period">{{kitchen.period}}</text>
+          <text class="kitchen-fresh-pill {{kitchen.tone}} num">{{kitchen.label}}</text>
+        </view>
+        <view class="kitchen-title">{{home.name || '我的冰箱'}}</view>
+        <view class="kitchen-tip">{{kitchen.tip}}</view>
+      </view>
+      <button class="icon-circle-btn" hover-class="tap-hover" bindtap="add" aria-label="手动添加">＋</button>
+    </view>
+
+    <view wx:if="{{kitchen.total > 0}}" class="zone-meter-wrap">
+      <view class="zone-meter">
+        <view wx:if="{{kitchen.chilledPct}}" class="zone-seg chilled" style="width:{{kitchen.chilledPct}}%"></view>
+        <view wx:if="{{kitchen.frozenPct}}" class="zone-seg frozen" style="width:{{kitchen.frozenPct}}%"></view>
+        <view wx:if="{{kitchen.pantryPct}}" class="zone-seg pantry" style="width:{{kitchen.pantryPct}}%"></view>
+      </view>
+      <view class="zone-legend">
+        <view class="zone-legend-item {{filter==='冷藏'?'active':''}}" hover-class="tap-hover" data-name="冷藏" bindtap="pickZone">
+          <view class="zone-dot chilled"></view>
+          <text class="num">冷藏 {{kitchen.chilled}}</text>
+        </view>
+        <view class="zone-legend-item {{filter==='冷冻'?'active':''}}" hover-class="tap-hover" data-name="冷冻" bindtap="pickZone">
+          <view class="zone-dot frozen"></view>
+          <text class="num">冷冻 {{kitchen.frozen}}</text>
+        </view>
+        <view class="zone-legend-item {{filter==='常温'?'active':''}}" hover-class="tap-hover" data-name="常温" bindtap="pickZone">
+          <view class="zone-dot pantry"></view>
+          <text class="num">常温 {{kitchen.pantry}}</text>
+        </view>
+      </view>
+    </view>
+
+    <view wx:if="{{kitchenFeed}}" class="kitchen-feed" hover-class="tap-hover" bindtap="history">
+      <view class="feed-avatar {{kitchenFeed.avatarTone}}">{{kitchenFeed.initial}}</view>
+      <view class="feed-text">
+        <text class="feed-actor">{{kitchenFeed.actor}}</text>
+        <text> {{kitchenFeed.actionText}}</text>
+        <text wx:if="{{kitchenFeed.timeText}}" class="muted"> · {{kitchenFeed.timeText}}</text>
+      </view>
+      <text class="feed-link">记录 ›</text>
+    </view>
+  </view>
+
+  <view wx:if="{{mealHint}}" class="meal-banner {{mealHint.tone}}" hover-class="tap-hover" bindtap="recipes">
+    <view class="meal-banner-main">
+      <view class="meal-tag-row">
+        <text class="meal-tag">{{mealHint.badge}}</text>
+      </view>
+      <view class="meal-title">{{mealHint.headline}}</view>
+      <view class="meal-sub">{{mealHint.detail}}</view>
+    </view>
+    <view class="meal-cta">看做法 ›</view>
   </view>
 
   <view wx:if="{{error}}" class="error">{{error}}</view>
@@ -108,9 +159,12 @@
       <view class="vbar {{item.band}}"></view>
       <view class="item-main">
         <view class="name food-name">{{item.name}}</view>
-        <view class="muted" style="margin-top:4rpx;font-size:22rpx">
-          {{item.location}} ·
-          <text style="color:{{item.expiryTone==='danger'?'#D70015':item.expiryTone==='warn'?'#B25E00':'#8E8E93'}}">{{item.expiryText}}</text>
+        <view class="muted" style="margin-top:6rpx;font-size:22rpx">
+          <text class="loc-tag {{item.locClass}}">{{item.location}}</text>
+          <text class="num" style="color:{{item.expiryTone==='danger'?'#D94136':item.expiryTone==='warn'?'#B45F17':'#6F685F'}}">{{item.expiryText}}</text>
+        </view>
+        <view wx:if="{{item.freshBarShow}}" class="fresh-track">
+          <view class="fresh-fill {{item.freshBarTone}}" style="width:{{item.freshBarPct}}%"></view>
         </view>
       </view>
       <view class="row-right">

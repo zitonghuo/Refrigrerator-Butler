@@ -1,6 +1,174 @@
-.entry{padding:24rpx 0;border-bottom:2rpx solid #e0e8ef}.entry:last-child{border-bottom:0}.steps{line-height:1.9;margin-top:16rpx}.period{display:flex;gap:16rpx;margin:24rpx 0}.period button{flex:1;margin:0}.muted-block{margin-top:20rpx}
+.entry{padding:24rpx 0;border-bottom:2rpx solid rgba(110,96,76,0.12)}.entry:last-child{border-bottom:0}.steps{line-height:1.9;margin-top:16rpx}.period{display:flex;gap:16rpx;margin:24rpx 0}.period button{flex:1;margin:0}.muted-block{margin-top:20rpx}
+
+/* Editorial Spotlight Recipe Card */
+.recipe-spotlight {
+  border-radius: 32rpx;
+  padding: 28rpx;
+  margin: 18rpx 0 20rpx;
+  background: linear-gradient(145deg, #FFF9F0 0%, #FFF1DF 100%);
+  border: 1rpx solid rgba(230, 138, 62, 0.25);
+  box-shadow: 0 6rpx 24rpx rgba(184, 125, 75, 0.10);
+  animation: gentleFade 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.recipe-spotlight.ok {
+  background: linear-gradient(145deg, #F3FBF7 0%, #E6F5EF 100%);
+  border-color: rgba(47, 158, 102, 0.24);
+  box-shadow: 0 6rpx 24rpx rgba(14, 124, 123, 0.09);
+}
+.spot-eyebrow {
+  font-size: 21rpx;
+  font-weight: 600;
+  color: #B45F17;
+  background: rgba(230, 138, 62, 0.16);
+  padding: 4rpx 14rpx;
+  border-radius: 999rpx;
+}
+.recipe-spotlight.ok .spot-eyebrow {
+  color: #0E7C7B;
+  background: rgba(14, 124, 123, 0.13);
+}
+.spot-time {
+  font-size: 22rpx;
+  font-weight: 600;
+  color: #6F685F;
+}
+.spot-title {
+  font-size: 40rpx;
+  font-weight: 700;
+  line-height: 1.22;
+  letter-spacing: -0.6rpx;
+  color: #24211D;
+  margin-top: 6rpx;
+}
+.spot-meta {
+  font-size: 22rpx;
+  color: #6F685F;
+  margin-top: 6rpx;
+}
+
+/* Recipe Card Header, Match Meter & Ingredient Pills */
+.recipe-top-tags {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8rpx;
+}
+.cat-pill {
+  font-size: 20rpx;
+  font-weight: 600;
+  color: #6F685F;
+  background: #F3EFE8;
+  padding: 3rpx 12rpx;
+  border-radius: 8rpx;
+}
+.cov-row {
+  display: flex;
+  align-items: center;
+  gap: 14rpx;
+  margin: 14rpx 0 12rpx;
+}
+.cov-track {
+  width: 120rpx;
+  height: 8rpx;
+  border-radius: 999rpx;
+  background: #EFEAE0;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+.cov-fill {
+  height: 100%;
+  border-radius: 999rpx;
+  background: #E68A3E;
+}
+.cov-fill.full {
+  background: linear-gradient(90deg, #2F9E66, #128C88);
+}
+.cov-label {
+  font-size: 21rpx;
+  color: #8C857B;
+}
+.ing-cloud {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10rpx;
+  margin-top: 12rpx;
+}
+.ing-pill {
+  font-size: 22rpx;
+  font-weight: 500;
+  padding: 6rpx 16rpx;
+  border-radius: 999rpx;
+}
+.ing-pill.have {
+  color: #0E7C7B;
+  background: rgba(14, 124, 123, 0.10);
+}
+.ing-pill.expiring {
+  color: #B45F17;
+  background: rgba(230, 138, 62, 0.16);
+  font-weight: 600;
+}
+.ing-pill.miss {
+  color: #6F685F;
+  background: transparent;
+  border: 1rpx dashed rgba(120, 108, 92, 0.45);
+}
+.recipe-step-bar {
+  margin-top: 14rpx;
+}
+
+/* Vertical Numbered Step Timeline */
+.step-timeline {
+  margin-top: 10rpx;
+  padding: 16rpx 18rpx 8rpx;
+  border-radius: 22rpx;
+  background: rgba(247, 245, 240, 0.85);
+}
+.step-item {
+  display: flex;
+  align-items: stretch;
+  gap: 16rpx;
+}
+.step-rail {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 38rpx;
+  flex-shrink: 0;
+}
+.step-num {
+  width: 36rpx;
+  height: 36rpx;
+  line-height: 36rpx;
+  text-align: center;
+  border-radius: 50%;
+  background: #0E7C7B;
+  color: #FFFFFF;
+  font-size: 20rpx;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+.step-line {
+  width: 2rpx;
+  flex: 1;
+  min-height: 20rpx;
+  margin: 6rpx 0;
+  background: rgba(14, 124, 123, 0.22);
+}
+.step-body {
+  flex: 1;
+  min-width: 0;
+  font-size: 25rpx;
+  line-height: 1.65;
+  color: #24211D;
+  padding-bottom: 18rpx;
+}
+.step-item:last-child .step-body {
+  padding-bottom: 6rpx;
+}
+
 .cook-scroll{max-height:52vh;margin-top:18rpx}
-.cook-row{background:#F7F7FA;border-radius:20rpx;padding:18rpx 20rpx;margin-bottom:14rpx}
+.cook-row{background:#F7F5F0;border-radius:20rpx;padding:18rpx 20rpx;margin-bottom:14rpx}
 .cook-row.is-unchecked{opacity:.58}
 .cook-check-wrap{display:flex;align-items:center;gap:16rpx;flex:1;min-width:0}
 .cook-check{width:40rpx;height:40rpx;border-radius:12rpx;border:2rpx solid #C7C7CC;background:#FFFFFF;display:flex;align-items:center;justify-content:center;font-size:24rpx;font-weight:700;color:#FFFFFF;flex-shrink:0}

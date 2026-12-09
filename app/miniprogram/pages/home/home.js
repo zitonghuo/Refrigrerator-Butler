@@ -1,6 +1,9 @@
 const api = require('../../utils/api');
 const { formatClock } = require('../../utils/food-units');
+const kitchenMood = require('../../utils/kitchen-mood');
 const getClock = ts => (typeof formatClock === 'function' ? formatClock(ts) : '');
+const getLocClass = loc => (typeof kitchenMood.locClass === 'function' ? kitchenMood.locClass(loc) : 'chilled');
+const getExpiryProgress = (row, nowMs) => (typeof kitchenMood.expiryProgress === 'function' ? kitchenMood.expiryProgress(row, nowMs) : null);
 
 const BAND_RANK = { expired: 0, urgent: 1, soon: 2, week: 3, fresh: 4, unknown: 5 };
 const SORT_KEYS = ['expiry', 'recent', 'name'];
@@ -51,6 +54,23 @@ Page({
     urgent: 0,
     expired: 0,
     pending: 0,
+    kitchen: {
+      period: '你好',
+      mealLabel: '今日',
+      tip: '把刚买的食材记进来，随时掌握新鲜度。',
+      total: 0,
+      score: null,
+      label: '小满厨房',
+      tone: 'neutral',
+      chilled: 0,
+      frozen: 0,
+      pantry: 0,
+      chilledPct: 0,
+      frozenPct: 0,
+      pantryPct: 0,
+    },
+    mealHint: null,
+    kitchenFeed: null,
     offlineLabel: '',
     demoMode: false,
     pendingOp: null,
@@ -69,6 +89,7 @@ Page({
   recipes() { wx.navigateTo({ url: '/pages/recipes/recipes' }); },
   reports() { wx.navigateTo({ url: '/pages/reports/reports' }); },
   reminders() { wx.navigateTo({ url: '/pages/reminders/reminders' }); },
+  history() { wx.navigateTo({ url: '/pages/history/history' }); },
   tapShopping() { wx.switchTab({ url: '/pages/shopping/shopping' }); },
   onShow() {
     this.setData({ demoMode: typeof api.isDemo === 'function' && api.isDemo() });
@@ -218,26 +239,48 @@ Page({
     });
   },
   applySnapshot(s, offlineAt = 0) {
+    const nowMs = Date.now();
     const items = (s.items || []).map(row => {
       const dec = api.decorate(row);
-      const em = expiryMeta(dec);
+      const ep = getExpiryProgress(dec, nowMs) || { ...expiryMeta(dec), pct: 0, barTone: 'unknown', showBar: false };
       return {
         ...dec,
-        expiryText: em.text,
-        expiryTone: em.tone,
+        expiryText: ep.text,
+        expiryTone: ep.tone,
+        freshBarPct: ep.pct,
+        freshBarTone: ep.barTone,
+        freshBarShow: ep.showBar,
+        locClass: getLocClass(dec.location),
       };
     });
+    const urgentCount = items.filter(i => ['urgent', 'soon'].includes(i.band)).length;
+    const expiredCount = items.filter(i => i.band === 'expired').length;
+    const greeting = typeof kitchenMood.getKitchenGreeting === 'function'
+      ? kitchenMood.getKitchenGreeting(nowMs, { total: items.length, urgent: urgentCount, expired: expiredCount })
+      : { period: '你好', mealLabel: '今日', tip: '' };
+    const freshness = typeof kitchenMood.computeFreshness === 'function'
+      ? kitchenMood.computeFreshness(items)
+      : { total: items.length, score: null, label: '小满厨房', tone: 'neutral', chilled: 0, frozen: 0, pantry: 0, chilledPct: 0, frozenPct: 0, pantryPct: 0 };
+    const mealHint = typeof kitchenMood.pickMealHint === 'function'
+      ? kitchenMood.pickMealHint(items, nowMs)
+      : null;
+    const kitchenFeed = typeof kitchenMood.formatKitchenFeed === 'function'
+      ? kitchenMood.formatKitchenFeed(s.events || [], nowMs)
+      : null;
     const ts = offlineAt ? getClock(offlineAt) : '';
     this.setData({
       home: s.home,
       items,
+      kitchen: { ...greeting, ...freshness },
+      mealHint,
+      kitchenFeed,
       offlineLabel: offlineAt ? ('离线缓存' + (ts ? ' · 更新于 ' + ts : '')) : '',
       zones: ['全部', '冷藏', '冷冻', '常温'].map(name => ({
         name,
         count: items.filter(i => name === '全部' || i.location === name).length,
       })),
-      urgent: items.filter(i => ['urgent', 'soon'].includes(i.band)).length,
-      expired: items.filter(i => i.band === 'expired').length,
+      urgent: urgentCount,
+      expired: expiredCount,
       pending: (s.shopping || []).filter(i => !i.done).length,
     });
     this.filterItems();
@@ -284,6 +327,12 @@ Page({
   search(e) { this.setData({ query: e.detail.value }); this.filterItems(); },
   clearSearch() { this.setData({ query: '' }); this.filterItems(); },
   filter(e) { this.setData({ filter: e.currentTarget.dataset.name }); this.filterItems(); },
+  pickZone(e) {
+    const name = e.currentTarget.dataset.name;
+    this.setData({ filter: this.data.filter === name ? '全部' : name });
+    this.filterItems();
+    if (typeof wx.pageScrollTo === 'function') wx.pageScrollTo({ selector: '#inventory-list', duration: 220 });
+  },
   urgent() { this.setData({ urgentOnly: !this.data.urgentOnly, expiredOnly: false }); this.filterItems(); },
   tapUrgent() {
     this.setData({ urgentOnly: !this.data.urgentOnly, expiredOnly: false });

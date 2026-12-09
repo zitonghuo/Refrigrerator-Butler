@@ -6,6 +6,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const foodUnits = require('../miniprogram/utils/food-units');
+const kitchenMood = require('../miniprogram/utils/kitchen-mood');
 const { matchRecipes } = require('../cloudfunctions/fridgeApi/insights');
 const recipesData = require('../cloudfunctions/fridgeApi/recipes.json');
 
@@ -71,6 +72,7 @@ function createHarness() {
       require: id => {
         if (id.includes('utils/api')) return apiMod.exports;
         if (id.includes('utils/food-units')) return foodUnits;
+        if (id.includes('utils/kitchen-mood')) return kitchenMood;
         if (id.includes('utils/barcodes')) return barcodesMod.exports;
         if (id.endsWith('config')) return cfg;
         return {};
@@ -275,3 +277,150 @@ test('recipes cook-and-consume flow deducts matched stock, adds cleared items to
   const afterSecond = (await h.api.fetchSnapshot({ force: true })).items.find(i => i.id === staleRows[1].itemId);
   assert.ok(!afterSecond || afterSecond.quantity < beforeSecond);
 });
+
+test('home warm kitchen hero computes greeting, freshness, zone meter, meal hint, and family feed', async () => {
+  const kitchenMood = require('../miniprogram/utils/kitchen-mood');
+  const eveningMs = Date.parse('2026-12-09T11:30:00Z'); // 19:30 Beijing
+  const morningMs = Date.parse('2026-12-09T00:30:00Z'); // 08:30 Beijing
+
+  assert.equal(kitchenMood.getKitchenGreeting(morningMs, { total: 5, urgent: 1, expired: 0 }).period, '早安');
+  assert.equal(kitchenMood.getKitchenGreeting(eveningMs, { total: 5, urgent: 2, expired: 0 }).mealLabel, '今晚');
+
+  const sampleItems = [
+    { id: '1', name: '番茄', quantity: 3, unit: '个', location: '冷藏', band: 'soon' },
+    { id: '2', name: '鸡蛋', quantity: 6, unit: '个', location: '冷藏', band: 'fresh' },
+    { id: '3', name: '速冻水饺', quantity: 1, unit: '袋', location: '冷冻', band: 'fresh' },
+    { id: '4', name: '土豆', quantity: 2, unit: '个', location: '常温', band: 'week' },
+  ];
+  const fresh = kitchenMood.computeFreshness(sampleItems);
+  assert.equal(fresh.total, 4);
+  assert.equal(fresh.chilled, 2);
+  assert.equal(fresh.frozen, 1);
+  assert.equal(fresh.pantry, 1);
+  assert.ok(fresh.score >= 85 && fresh.tone === 'ok');
+  assert.equal(fresh.chilledPct + fresh.frozenPct + fresh.pantryPct, 100);
+
+  const hint = kitchenMood.pickMealHint(sampleItems, eveningMs);
+  assert.ok(hint);
+  assert.equal(hint.name, '西红柿炒鸡蛋');
+  assert.equal(hint.badge, '优先清临期');
+  assert.match(hint.headline, /今晚试试「西红柿炒鸡蛋」/);
+
+  // Expired batch must not be recommended as ready meal ingredient
+  const expiredOnly = [{ id: 'x', name: '番茄', quantity: 2, unit: '个', location: '冷藏', band: 'expired' }];
+  assert.equal(kitchenMood.pickMealHint(expiredOnly, eveningMs), null);
+
+  const feed = kitchenMood.formatKitchenFeed([
+    { id: 'e1', name: '鲜牛奶', kind: '消耗', quantity: 250, unit: 'mL', actor: '妈妈', createdAt: eveningMs - 30 * 60000 },
+  ], eveningMs);
+  assert.equal(feed.actor, '妈妈');
+  assert.equal(feed.initial, '妈');
+  assert.equal(feed.actionText, '消耗了 鲜牛奶 250 mL');
+  assert.equal(feed.timeText, '30 分钟前');
+
+  // End-to-end home page in demo mode populates kitchen hero, mealHint, feed, and pickZone toggles filter
+  const h = createHarness();
+  h.api.enterDemo();
+  const homePage = h.loadPage('pages/home/home.js');
+  // Inject kitchen-mood into the vm harness by testing via loadPage after checking exports
+  await homePage.refresh({ force: true });
+  assert.ok(homePage.data.kitchen.total > 0);
+  assert.ok(homePage.data.kitchen.chilled >= 1);
+  assert.ok(homePage.data.kitchen.frozen >= 1);
+  assert.ok(homePage.data.mealHint && homePage.data.mealHint.name);
+  assert.ok(homePage.data.kitchenFeed && homePage.data.kitchenFeed.actor);
+
+  homePage.pickZone({ currentTarget: { dataset: { name: '冷冻' } } });
+  assert.equal(homePage.data.filter, '冷冻');
+  assert.equal(homePage.data.visible.every(i => i.location === '冷冻'), true);
+  homePage.pickZone({ currentTarget: { dataset: { name: '冷冻' } } });
+  assert.equal(homePage.data.filter, '全部');
+
+  // Freshness progress bar keeps explicit days-left reminders across bands
+  const baseDay = Date.parse('2026-12-09T04:00:00Z'); // 2026-12-09 12:00 Beijing
+  const expPast = kitchenMood.expiryProgress({ expiry: '2026-12-07', band: 'expired' }, baseDay);
+  assert.equal(expPast.text, '已过期 2 天');
+  assert.equal(expPast.barTone, 'expired');
+  assert.equal(expPast.showBar, true);
+
+  const expToday = kitchenMood.expiryProgress({ expiry: '2026-12-09', band: 'urgent' }, baseDay);
+  assert.equal(expToday.text, '今天到期');
+  assert.equal(expToday.barTone, 'urgent');
+
+  const expSoon = kitchenMood.expiryProgress({ expiry: '2026-12-11', band: 'soon', source: 'estimate' }, baseDay);
+  assert.equal(expSoon.text, '还剩 2 天 · 估算');
+  assert.equal(expSoon.barTone, 'soon');
+  assert.ok(expSoon.pct > 0 && expSoon.pct < 60);
+
+  const expFresh = kitchenMood.expiryProgress({ expiry: '2026-12-25', band: 'fresh' }, baseDay);
+  assert.equal(expFresh.text, '还剩 16 天');
+  assert.equal(expFresh.barTone, 'fresh');
+  assert.ok(expFresh.pct > 80);
+
+  const expNone = kitchenMood.expiryProgress({ expiry: '' }, baseDay);
+  assert.equal(expNone.text, '日期待补');
+  assert.equal(expNone.showBar, false);
+
+  // Recipes editorial spotlight + ingredient pills + coveragePct
+  const recPage = h.loadPage('pages/recipes/recipes.js');
+  await recPage.onShow();
+  assert.ok(recPage.data.spotlight);
+  assert.ok(recPage.data.spotlight.spotlightLabel);
+  assert.ok(Array.isArray(recPage.data.spotlight.matchedPills) && recPage.data.spotlight.matchedPills.length > 0);
+  assert.equal(recPage.data.visible[0].coveragePct, 100);
+
+  // Reports health scorecard headline, grade and tone
+  const repPage = h.loadPage('pages/reports/reports.js');
+  await repPage.refresh();
+  assert.ok(repPage.data.ratio);
+  assert.ok(repPage.data.ratio.grade);
+  assert.ok(repPage.data.ratio.headline);
+  assert.equal(repPage.data.ratio.periodLabel, '近 7 天');
+});
+
+test('reminders cloud timer trigger config and demo subscribe -> simulate trigger -> cancel lifecycle', async () => {
+  // Cloud function config.json declares daily timer trigger alongside subscribeMessage.send openapi permission
+  const fnConfig = JSON.parse(fs.readFileSync(path.join(__dirname, '../cloudfunctions/fridgeApi/config.json'), 'utf8'));
+  assert.ok(fnConfig.permissions.openapi.includes('subscribeMessage.send'));
+  assert.ok(Array.isArray(fnConfig.triggers) && fnConfig.triggers.length >= 1);
+  assert.equal(fnConfig.triggers[0].type, 'timer');
+  assert.match(fnConfig.triggers[0].config, /^0 0 9,18 \* \* \* \*$/);
+
+  const h = createHarness();
+  h.api.enterDemo();
+  const page = h.loadPage('pages/reminders/reminders.js');
+  await page.onShow();
+  assert.equal(page.data.demoMode, true);
+  assert.equal(page.data.ready, true);
+  assert.equal(page.data.pending, false);
+  assert.ok(page.data.expiringCount >= 1);
+  assert.equal(page.data.preview.isLive, true);
+
+  // Demo subscribe via consent modal registers pending reminder
+  page.subscribe();
+  await new Promise(r => setImmediate(r));
+  await new Promise(r => setImmediate(r));
+  assert.equal(page.data.pending, true);
+  assert.ok(page.data.expiresText);
+
+  // Simulated timer dispatch consumes one-time subscription and opens simulated WeChat notification preview
+  page.simulateTrigger();
+  assert.equal(page.data.pending, false);
+  assert.ok(page.data.demoNotice);
+  assert.equal(page.data.demoNotice.title, '冰箱临期食材');
+  assert.ok(page.data.demoNotice.batches >= 1);
+  assert.match(page.data.lastText, /已提交微信服务通知/);
+
+  page.dismissDemoNotice();
+  assert.equal(page.data.demoNotice, null);
+
+  // Resubscribe then cancel cleanly
+  page.subscribe();
+  await new Promise(r => setImmediate(r));
+  await new Promise(r => setImmediate(r));
+  assert.equal(page.data.pending, true);
+  await page.cancel();
+  assert.equal(page.data.pending, false);
+  assert.match(page.data.lastText, /已取消/);
+});
+

@@ -1,40 +1,99 @@
-.health-label {
-  font-size: 25rpx;
-  font-weight: 600;
-  color: #3A3A3C;
+.health-card {
+  border-radius: 32rpx;
+  padding: 28rpx;
+  margin: 20rpx 0;
+  background: linear-gradient(148deg, #FFFFFF 0%, #F4FBF8 55%, #E7F5F1 100%);
+  border: 1rpx solid rgba(14, 124, 123, 0.16);
+  box-shadow: 0 6rpx 24rpx rgba(14, 124, 123, 0.08);
+  animation: gentleFade 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
+.health-card.warn {
+  background: linear-gradient(148deg, #FFFFFF 0%, #FFF9F0 58%, #FFF0DC 100%);
+  border-color: rgba(230, 138, 62, 0.24);
+  box-shadow: 0 6rpx 24rpx rgba(184, 125, 75, 0.09);
+}
+.health-card.danger {
+  background: linear-gradient(148deg, #FFFFFF 0%, #FFF7F6 60%, #FDECEB 100%);
+  border-color: rgba(217, 65, 54, 0.20);
+  box-shadow: 0 6rpx 24rpx rgba(217, 65, 54, 0.07);
+}
+.health-label {
+  font-size: 24rpx;
+  font-weight: 600;
+  color: #5C554C;
+}
+.health-grade {
+  font-size: 21rpx;
+  font-weight: 600;
+  padding: 4rpx 14rpx;
+  border-radius: 999rpx;
+}
+.health-grade.ok { color: #0E7C7B; background: rgba(14, 124, 123, 0.13); }
+.health-grade.warn { color: #B45F17; background: rgba(230, 138, 62, 0.16); }
+.health-grade.danger { color: #C43227; background: rgba(217, 65, 54, 0.13); }
 .health-hero-row {
   display: flex;
   align-items: baseline;
-  gap: 16rpx;
-  margin: 8rpx 0 18rpx;
+  gap: 14rpx;
+  margin: 8rpx 0 8rpx;
 }
 .health-big {
-  font-size: 72rpx;
+  font-size: 76rpx;
   font-weight: 700;
   line-height: 1;
   letter-spacing: -2rpx;
-  color: #1C1C1E;
+  color: #24211D;
 }
-.health-sub {
-  font-size: 25rpx;
+.health-unit {
+  font-size: 24rpx;
   font-weight: 500;
-  color: #1C1C1E;
-  margin-top: 16rpx;
+  color: #6F685F;
+}
+.health-headline {
+  font-size: 24rpx;
+  color: #5C554C;
+  line-height: 1.5;
+  margin-bottom: 18rpx;
+}
+.health-metrics {
+  display: flex;
+  gap: 12rpx;
+  margin-top: 20rpx;
+  padding-top: 18rpx;
+  border-top: 1rpx solid rgba(110, 96, 76, 0.10);
+}
+.health-metric {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 12rpx 6rpx;
+  border-radius: 18rpx;
+  background: rgba(255, 255, 255, 0.78);
+}
+.health-metric-num {
+  font-size: 34rpx;
+  font-weight: 700;
+  line-height: 1.2;
+}
+.health-metric-label {
+  font-size: 20rpx;
+  color: #6F685F;
+  margin-top: 4rpx;
 }
 
 .bar-teal, .bar-in { background: #0E7C7B; }
-.bar-mint, .bar-consume { background: #62C3A6; }
-.bar-near { background: #FF9500; }
-.bar-coral, .bar-discard { background: #F06259; }
-.bar-slate, .bar-adjust { background: #9BB0BF; }
+.bar-mint, .bar-consume { background: #2F9E66; }
+.bar-near { background: #E68A3E; }
+.bar-coral, .bar-discard { background: #D94136; }
+.bar-slate, .bar-adjust { background: #B87D4B; }
 
 .split-track {
   display: flex;
-  height: 40rpx;
+  height: 36rpx;
   border-radius: 999rpx;
   overflow: hidden;
-  background: #ECECF0;
+  background: #EFEAE0;
 }
 .split-seg {
   height: 100%;
@@ -59,7 +118,7 @@
   left: 0;
   right: 0;
   height: 1rpx;
-  border-top: 1rpx dashed rgba(60, 60, 67, 0.14);
+  border-top: 1rpx dashed rgba(110, 96, 76, 0.14);
   pointer-events: none;
 }
 .vchart {
@@ -84,7 +143,7 @@
 }
 .vcol-num {
   font-size: 19rpx;
-  color: #8E8E93;
+  color: #8C857B;
   margin-bottom: 6rpx;
 }
 .vcol-track {
@@ -101,7 +160,7 @@
 }
 .vcol-date {
   font-size: 19rpx;
-  color: #8E8E93;
+  color: #8C857B;
   margin-top: 12rpx;
   white-space: nowrap;
 }
@@ -111,10 +170,10 @@
   justify-content: center;
   gap: 24rpx;
   font-size: 21rpx;
-  color: #6E6E73;
+  color: #6F685F;
   margin-top: 18rpx;
   padding-top: 14rpx;
-  border-top: 1rpx solid rgba(60, 60, 67, 0.08);
+  border-top: 1rpx solid rgba(110, 96, 76, 0.10);
 }
 .legend-item {
   display: flex;
@@ -132,7 +191,7 @@
   align-items: center;
   gap: 16rpx;
   padding: 18rpx 0;
-  border-bottom: 1rpx solid rgba(60, 60, 67, 0.08);
+  border-bottom: 1rpx solid rgba(110, 96, 76, 0.09);
 }
 .dist-row:last-child {
   border-bottom: 0;
@@ -149,18 +208,18 @@
 .dist-name {
   font-size: 25rpx;
   font-weight: 500;
-  color: #1C1C1E;
+  color: #24211D;
 }
 .dist-cnt {
   font-size: 21rpx;
-  color: #8E8E93;
+  color: #8C857B;
 }
 .hbar-track {
   flex: 1;
   min-width: 0;
   height: 12rpx;
   border-radius: 999rpx;
-  background: #ECECF0;
+  background: #EFEAE0;
   overflow: hidden;
 }
 .hbar-fill {
@@ -170,7 +229,7 @@
 .dist-units {
   max-width: 172rpx;
   font-size: 21rpx;
-  color: #6E6E73;
+  color: #6F685F;
   text-align: right;
   overflow: hidden;
   text-overflow: ellipsis;
