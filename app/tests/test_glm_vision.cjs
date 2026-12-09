@@ -46,11 +46,11 @@ test('receipt rows parse weights, units, multipliers and no-header product lines
     '购物袋 1 0.50 0.50',
     '合计 20.00'
   ]);
-  assert.deepEqual(rows.map(row => [row.name, row.quantity, row.unit]), [
-    ['金针菇', 2, '袋'],
-    ['土豆', 0.5, 'kg'],
-    ['苹果', 2, '个'],
-    ['牛奶', null, 'mL']
+  assert.deepEqual(rows.map(row => [row.name, row.quantity, row.unit, row.location]), [
+    ['金针菇', 2, '袋', '冷藏'],
+    ['土豆', 0.5, 'kg', '冷藏'],
+    ['苹果', 2, '个', '冷藏'],
+    ['牛奶', null, '个', '冷藏']
   ]);
 });
 

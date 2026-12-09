@@ -104,12 +104,16 @@
     </view>
     <input class="{{!suggestion.name?'input-missing':''}}" value="{{suggestion.name}}" data-field="name" bindinput="field" maxlength="80"/>
     <view class="detail">生产日期：{{suggestion.production || '未明确识别'}}；保质期：{{suggestion.shelfLife || '未明确识别'}}。</view>
+    <view wx:if="{{!suggestion.expiry && suggestion.estimatedExpiry}}" class="row" style="justify-content:space-between;align-items:center;margin:4rpx 0 12rpx">
+      <text class="muted num" style="font-size:22rpx">参考推算：{{suggestion.estimatedExpiry}}（{{suggestion.expiryBasis}}）</text>
+      <button class="text-button" style="font-size:22rpx" bindtap="applyEstimatedExpiry" disabled="{{busy}}">填入推算日期</button>
+    </view>
     <view class="label-row">
       <view class="label">到期日期（YYYY-MM-DD，可留空）</view>
       <text wx:if="{{!suggestion.expiry}}" class="hint-tag">建议核对</text>
     </view>
     <input class="{{!suggestion.expiry?'input-warn':''}}" value="{{suggestion.expiry}}" data-field="expiry" bindinput="field" maxlength="10"/>
-    <view class="detail">不会用生产日期冒充到期日期，也不会自动推算未明确标注的有效期。</view>
+    <view class="detail">不会用生产日期冒充到期日期；推算结果需人工对照包装确认后才会填入。</view>
     <text selectable class="ocr-text">{{suggestion.text}}</text>
     <checkbox-group bindchange="agreement"><label class="agreement"><checkbox value="checked" checked="{{confirmed}}" color="#0E7C7B"/>我已对照包装核对</label></checkbox-group>
     <button class="btn-tight" bindtap="use" disabled="{{busy || !confirmed}}">带入入库表单</button>

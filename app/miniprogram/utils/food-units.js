@@ -7,9 +7,30 @@ function suggestedUnit(name) {
   if (/黄瓜|胡萝卜|玉米|大葱/.test(name)) return '根';
   return '个';
 }
+const PANTRY_RE = /大米|丝苗米|香米|东北米|籼米|粳米|小米|糯米(?!饭)|糙米|黑米|面粉|糯米粉|粘米粉|淀粉|挂面|方便面|泡面|意面|意大利面|食用油|花生油|橄榄油|菜籽油|调和油|香油|芝麻油|酱油|生抽|老抽|豉油|鱼露|陈醋|米醋|白醋|香醋|料酒|白糖|冰糖|红糖|食盐|蜂蜜|味精|鸡精|胡椒粉|花椒|八角|桂皮|干辣椒|牛肉干|猪肉脯|肉松|奶粉|干货|干香菇|干木耳|干腐竹|腐竹|粉丝|粉条|紫菜|绿豆(?!芽|沙|糕)|红豆(?!沙|糕|包)|黄豆(?!芽|酱|浆)|红枣|枸杞|桂圆干|葡萄干|坚果|核桃|杏仁|花生|瓜子|腰果|茶叶|咖啡|饼干|薯片|巧克力|糖果|罐头|午餐肉|豆豉鲮鱼|纯牛奶|常温奶|灭菌乳|矿泉水|纯净水|土豆|马铃薯|洋芋|红薯|地瓜|番薯|紫薯|洋葱|大蒜|蒜头|生姜|老姜/;
+const CHILLED_RE = /冰鲜|冷鲜|鲜肉|卤|熟食|烧鸡|烤鸭|火腿|培根|烤肠|香肠/;
+const FROZEN_RE = /速冻|冷冻|水饺|饺子|汤圆|馄饨|抄手|云吞|手抓饼|冰淇淋|雪糕|冷饮|冰棒|虾仁|虾滑|鱼丸|贡丸|牛肉丸|肉丸|鱼豆腐|蟹棒|蟹柳|牛排|牛腩|牛腱|羊排|羊肉卷|肥牛|排骨|五花肉|梅花肉|里脊|肉馅|鸡胸|鸡腿|鸡翅|鸡爪|鸭腿|鸭翅|鱼块|鳕鱼|冻虾|冻肉|冻玉米/;
+
+function suggestedLocation(name) {
+  const n = typeof name === 'string' ? name.trim() : '';
+  if (!n) return '冷藏';
+  if (PANTRY_RE.test(n)) return '常温';
+  if (CHILLED_RE.test(n)) return '冷藏';
+  if (FROZEN_RE.test(n)) return '冷冻';
+  return '冷藏';
+}
 function prepareFood(food) {
-  if (food.quantity && food.unit) return { ...food, unitChosen: true };
-  return { ...food, unit: suggestedUnit(food.name), unitChosen: false };
+  if (food && (food.receiptLine || food.preserveName || (food.unitChosen && food.unit))) {
+    return {
+      ...food,
+      location: food.location || '冷藏',
+      unit: food.unit || '个',
+      unitChosen: true,
+    };
+  }
+  const location = food.location || suggestedLocation(food.name || '');
+  if (food.quantity && food.unit) return { ...food, location, unitChosen: true };
+  return { ...food, location, unit: suggestedUnit(food.name || ''), unitChosen: false };
 }
 
 function assessFood(food, options = {}) {
@@ -169,4 +190,4 @@ function formatClock(value, nowMs = Date.now()) {
   return pad2(target.getUTCMonth() + 1) + '-' + pad2(target.getUTCDate()) + ' ' + hm;
 }
 
-module.exports = { units, suggestedUnit, prepareFood, assessFood, summarizeFoods, sortFoodsForReview, addDaysIso, unitStep, stepQuantity, eventTone, formatTime, formatClock };
+module.exports = { units, suggestedUnit, suggestedLocation, prepareFood, assessFood, summarizeFoods, sortFoodsForReview, addDaysIso, unitStep, stepQuantity, eventTone, formatTime, formatClock };

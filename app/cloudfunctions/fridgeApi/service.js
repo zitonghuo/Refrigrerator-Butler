@@ -321,7 +321,9 @@ exports.createService = (store, options = {}) => {
             const ids = [];
             for (const input of data.items) {
               const base = fields(input);
-              const resolved = resolveAlias(home, base.name);
+              const resolved = input.preserveName === true
+                ? { name: base.name, aliasOf: '' }
+                : resolveAlias(home, base.name);
               const item = {
                 ...base,
                 name: resolved.name,

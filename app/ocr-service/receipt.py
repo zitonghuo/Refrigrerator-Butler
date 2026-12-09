@@ -17,8 +17,13 @@ SLICE_OVERLAP = 180
 TARGET_WIDTH_MAX = 1280
 
 STOP_LINE_RE = re.compile(
-    r"^(?:合计|总计|小计|应付|实付|件数|购买商品数量|商品数量|数量合计|金额总计|优惠总计|原价|现价|总数|消费合计|"
-    r"支付方式|支付类型|找零|收款金额|实收|实付金额|本小票为|"
+    r"^(?:合计|合計|总计|總計|小计|小計|应付|應付|应收|應收|实付|實付|件数|件數|"
+    r"购买商品数量|購買商品數量|售出商品数|售出商品數|售价商品数|售價商品數|商品数量|商品數量|数量合计|數量合計|"
+    r"数量\s*[:：]\s*\d|數量\s*[:：]\s*\d|金额总计|金額總計|总金额|總金額|优惠总计|優惠總計|优惠合计|優惠合計|"
+    r"原价|原價|现价|現價|总数|總數|消费合计|消費合計|为您节省|為您節省|共节省|正常额|特价额|"
+    r"商品总价|商品总额|订单总价|订单金额|实付金额|實付金額|实收金额|實收金額|实收人民币|共\s*\d+\s*件商品|"
+    r"支付方式|支付类型|找零|找回|回找|收款金额|收款总额|实收|實收|收\s*[:：]\s*(?:现金|微信|支付宝|银行卡)|"
+    r"[(（]含[)）]?\s*取整|意见反馈|发票开具|本小票为|此小票为|"
     r"(?:total|subtotal|tax|discount|payment|cash|change|balance|amount|net|gross|service|bill|receipt|invoice|order|sub|1otal)\b)",
     re.IGNORECASE,
 )
@@ -26,20 +31,39 @@ FOOTER_ANY_RE = re.compile(
     r"(?:^|\b)(?:sub\s*total|total|tax|discount|payment|cash|change|balance|edc|card|visa|master|debit|tendered|amount\s*due|invoice|receipt)\b",
     re.IGNORECASE,
 )
+CAMERA_WATERMARK_RE = re.compile(
+    r"^(?:REDM[IL1]\b|XIAOMI\b|MI\s+\d|HUAWEI\b|HONOR\b|OPPO\b|VIVO\b|REALME\b|ONEPLUS\b|SAMSUNG\b|IPHONE\b|SHOT\s+ON\b|LEICA\b|ZEISS\b|HASSELBLAD\b)",
+    re.IGNORECASE,
+)
+REFUND_ONLY_RE = re.compile(r"^(?:已退款|已全额退款|退款成功|已退货)(?:\s*[¥￥]?\s*[-+]?\d+(?:[.,]\d{1,2})?)?$")
 PROMO_OR_NOTE_RE = re.compile(
-    r"(?:条码优惠|满减|立减|抵现|抹零|积分|会员卡号|少冰|去冰|正常冰|微糖|半糖|全糖|七分甜|7分甜|更好喝|^[(\[（【][^)\]）】]{1,12}[)\]）】]\s*[-+]?\d)"
+    r"(?:条码优惠|滿減|满减|立减|抵现|抵扣|抹零|积分|積分|会员卡号|會員卡號|少冰|去冰|正常冰|微糖|半糖|全糖|七分甜|7分甜|更好喝|"
+    r"已退款|退款成功|退款中|售后中|售后完成|无忧退|新人券|运费券|红包抵扣|首单立减|满\d+减\d+|"
+    r"^[(\[（【][^)\]）】]{1,12}[)\]）】]\s*[-+]?\d|"
+    r"電話\s*[:：]|电话\s*[:：]|QR\s*code|掃描|扫描|二維碼|二维码|開具發票|开具发票)"
+)
+ECOMMERCE_SPEC_QTY_RE = re.compile(
+    r"^(.*?[\u3400-\u9fffA-Za-z])[\s(\[（【]*(?:约\s*)?\d+(?:[.,]\d{1,3})?\s*"
+    r"(?:kg|g|ml|l|斤|两|个|枚|粒|颗|根|片|块|克|毫升|升)\s*/\s*"
+    r"(份|袋|盒|瓶|包|把|束|扎|箱|听|罐|桶|提|组|板|条|只|颗|根|个)[)\]）】]*\s*"
+    r"(?:[xX×*]\s*(\d+(?:[.,]\d{1,2})?))?\s*$",
+    re.IGNORECASE,
 )
 COUNT_LINE_RE = re.compile(
     r"^\s*(?:\d+(?:\.\d+)?\s*[xX×]\s*(?:@|\d|items?)(?:\s+[\d.,]+)?|[\d\s.,@xX×:()\-]+)\s*$",
     re.IGNORECASE,
 )
 HEADER_OR_META_RE = re.compile(
-    r"^(?:收银|时间|消费时间|日期|门店|店铺号|电话|地址|机号|会员|单号|流水|微信|支付宝|优惠|折扣|积分|交易|订单|票号|欢迎光临|谢谢惠顾|全国客服|"
+    r"^(?:收银|收銀|时间|時間|食\s*時間|入座時間|消费时间|消費時間|日期|有效日期|门店|門店|店铺号|店鋪號|店号|工号|电话|電話|地址|机号|機號|机台号|"
+    r"会员|會員|APP会员|单号|單號|流水|检索号|微信|支付宝|支付寶|优惠|優惠|折扣|积分|積分|交易|订单|訂單|票号|商户|收款终端|付款状态|打印时间|操作店员|"
+    r"欢迎光临|歡迎光臨|谢谢惠顾|謝謝惠顧|全国客服|正價|正价|食品記錄|食品记录|顧客|顾客|職員|职员|經手人|经手人|净含量|淨含量|生产厂家|产地|营养成分|"
+    r"已完成|已送达|配送中|待收货|预计送达|收货地址|下单时间|支付时间|商家电话|联系商家|骑手|开发票|申请售后|再来一单|联系客服|客户联|"
     r"cashier|server|table|date|time|phone|address|store|shop|member|point|promo|thank|welcome|no\b|edc\b|visa|master|debit|"
     r"qty|quantity|item|price|unit price|subtotal|tax|discount|total|cash|change|payment|balance|amount)",
     re.IGNORECASE,
 )
-TABLE_HEADER_RE = re.compile(r"(?:品名|商品名称|货号|数量|单价|金额|单价\s*[xX×]\s*数量)")
+TABLE_HEADER_RE = re.compile(r"(?:品名|商品名称|商品名稱|商品名|货号|貨號|数量|數量|单价|單價|金额|金額|单价\s*[xX×]\s*数量)")
+SLASH_SKU_PREFIX_RE = re.compile(r"^(?:\d{1,2}\s*[.、)\]]\s*)?\d{4,}\s*/\s*([\u3400-\u9fffA-Za-z].*)$")
 SKU_PREFIX_RE = re.compile(r"^((?:\d[\s.,:;'’〔〕?？-]*){4,})([\u3400-\u9fffA-Za-z].*)$")
 ITEM_INDEX_PREFIX_RE = re.compile(r"^(?:\d{1,2}\s*[.、)\]]\s*|\d{1,2}\s+(?=[\u3400-\u9fff])|\d{1,2}(?=[\u3400-\u9fff]))")
 BARCODE_NOISE_RE = re.compile(r"^[\d\s.,:\-]*[A-Za-z]?[\d\s.,:\-]{6,}(?:\s+[-+]?\d+(?:[.,]\d{1,3})?)*$")
@@ -48,9 +72,16 @@ PURE_NUMERIC_ROW_RE = re.compile(
     re.IGNORECASE,
 )
 SKU_QTY_FOLLOWUP_RE = re.compile(
-    r"^(?:[A-Za-z0-9]{4,}\s+)?(?:[¥￥]?\d+(?:[.,]\d{1,2})?\s*)?[xX×*]\s*(\d+(?:[.,]\d{1,3})?)(?:\s+[-+]?\d+(?:[.,]\d{1,2})?)*$",
+    r"^(?:[A-Za-z0-9]{4,}\s+)?(?:[¥￥Y]?\d+(?:[.,]\d{1,2})?\s*)?[xX×*]\s*(\d+(?:[.,]\d{1,3})?)(?:\s+[-+]?\d+(?:[.,]\d{1,2})?)*$",
     re.IGNORECASE,
 )
+INLINE_MERGED_SKU_TAIL_RE = re.compile(r"\s+\d{5,}\s+(?:[¥￥Y]?\d|\d+\.)[\s\S]*$")
+INLINE_MERGED_PRICE_MULT_TAIL_RE = re.compile(r"\s+[¥￥Y]\d+(?:[.,]\d{1,2})?\s*[xX×*]\s*\d+(?:[.,]\d{1,3})?(?:\s+[-+]?\d+(?:[.,]\d{1,2})?)*$")
+DOUBLE_DOT_TAIL_RE = re.compile(r"\s+\d+\.\d+\.\d[\d.\s]*$")
+ORIG_PRICE_TAG_RE = re.compile(r"\s*[(\[（【]?\s*(?:原价|原價|特价|促)[\d.,元]*\s*[)\]）】]?\s*$")
+PRICING_UNIT_SUFFIX_RE = re.compile(r"[.,，、。\s]*/\s*(kg|g|斤|两|个|条|包|盒|袋|瓶|把|颗|根|份|板)\s*$", re.IGNORECASE)
+PAREN_UNIT_SUFFIX_RE = re.compile(r"[(\[（【](包|盒|袋|瓶|把|颗|根|份|板|斤|条)[)\]）】]\s*$")
+OCR_ML_TYPO_RE = re.compile(r"(\d+(?:\.\d+)?)\s*m[l1I|](?=\s|$|[*xX×/(（\[,，。])", re.IGNORECASE)
 SKU_PRICE_ONLY_RE = re.compile(r"^[A-Za-z0-9]{6,}(?:\s+(?:--+|[¥￥]?\d+(?:[.,]\d{1,2})?)){1,3}$")
 PRICE_TOKEN_RE = re.compile(r"^[¥￥]?[-+]?\d+(?:[.,]\d{2,3})?\s*元?$")
 TRAILING_QTY_UNIT_RE = re.compile(
@@ -61,44 +92,14 @@ MULTIPLIER_RE = re.compile(r"(?:^|\s)[xX×*]\s*(\d+(?:\.\d{1,3})?)\s*$")
 SUFFIX_MULTIPLIER_RE = re.compile(r"(?:^|\s)(\d+(?:\.\d{1,3})?)\s*[xX×*]\s*$")
 
 NON_FOOD_TERMS = (
-    "购物袋", "塑料袋", "环保袋", "手提袋", "包装袋", "打包费", "包装费", "配送费",
-    "餐具", "筷子", "纸巾", "抽纸", "卷纸", "湿巾", "垃圾袋", "洗洁精", "洗衣液",
-    "肥皂", "香皂", "洗发水", "沐浴露", "牙膏", "牙刷", "电池", "保鲜膜", "保鲜袋",
-    "会员卡", "储值卡", "优惠券", "满减", "代金券",
+    "购物袋", "塑料袋", "环保袋", "手提袋", "包装袋", "打包袋", "保温袋", "冰袋",
+    "打包费", "包装费", "配送费", "运费", "跑腿费", "准时宝",
+    "餐具", "筷子", "纸巾", "抽纸", "卷纸", "湿巾", "垃圾袋", "洗洁精", "洗衣液", "除菌", "拉绳",
+    "肥皂", "香皂", "洗发水", "沐浴露", "牙膏", "牙刷", "电池", "保鲜膜", "保鲜袋", "充电线",
+    "会员卡", "储值卡", "优惠券", "满减", "代金券", "意见反馈", "发票开具", "单价效量", "单价数量",
     "ticket", "receipt", "tax", "subtotal", "total", "discount", "payment", "cash",
     "change", "edc", "card", "visa", "master", "debit", "service charge",
 )
-
-STORAGE_RULES = [
-    ("冷冻", ("速冻", "冷冻", "水饺", "饺子", "汤圆", "馄饨", "冰淇淋", "雪糕", "冷饮", "丸子", "虾仁", "牛排", "鸡翅", "鸡胸", "猪肉", "牛肉", "羊肉", "排骨", "五花肉", "肉馅", "鱼块")),
-    ("常温", ("大米", "面粉", "挂面", "面条", "方便面", "食用油", "酱油", "生抽", "老抽", "醋", "料酒", "白糖", "食盐", "土豆", "红薯", "洋葱", "大蒜", "生姜", "干货", "木耳", "香菇干", "饼干", "面包")),
-]
-
-UNIT_RULES = [
-    ("盒", ("豆腐", "盒装", "草莓", "蓝莓", "酸奶", "布丁")),
-    ("袋", ("牛奶", "豆浆", "大米", "面粉", "挂面", "水饺", "饺子", "汤圆", "青豆", "豌豆", "速冻")),
-    ("瓶", ("酱油", "生抽", "老抽", "醋", "料酒", "食用油", "饮料", "果汁", "可乐", "矿泉水", "啤酒")),
-    ("把", ("青菜", "菠菜", "生菜", "油菜", "油菜苔", "小白菜", "韭菜", "香菜", "小葱", "空心菜", "芹菜")),
-    ("根", ("黄瓜", "胡萝卜", "萝卜", "玉米", "丝瓜", "苦瓜", "山药", "香蕉", "香肠", "火腿肠")),
-    ("颗", ("大蒜", "白菜", "大白菜", "卷心菜", "包菜", "花椰菜", "西兰花")),
-    ("块", ("生姜", "姜", "牛排", "黄油", "奶酪")),
-    ("kg", ("猪肉", "牛肉", "羊肉", "排骨", "五花肉", "肉馅", "鸡胸", "鱼")),
-]
-
-
-def suggest_unit(name: str) -> str:
-    for unit, keywords in UNIT_RULES:
-        if any(keyword in name for keyword in keywords):
-            return unit
-    return "个"
-
-
-def suggest_location(name: str) -> str:
-    for location, keywords in STORAGE_RULES:
-        if any(keyword in name for keyword in keywords):
-            return location
-    return "冷藏"
-
 
 def _estimate_skew_angle(gray: np.ndarray) -> float:
     """Estimate small document skew angle in degrees within [-15, 15]."""
@@ -264,7 +265,8 @@ def cluster_boxes_to_lines(
 
 def _normalize_line(raw: str) -> str:
     text = unicodedata.normalize("NFKC", raw).strip()
-    return re.sub(r"([\u3400-\u9fff])\s+(?=[\u3400-\u9fff])", r"\1", text)
+    text = re.sub(r"([\u3400-\u9fff])\s+(?=[\u3400-\u9fff])", r"\1", text)
+    return OCR_ML_TYPO_RE.sub(r"\1mL", text)
 
 
 def _is_non_food(name: str) -> bool:
@@ -279,7 +281,7 @@ def _normalize_unit(raw: str) -> str:
     if value in {"克", "g"}:
         return "g"
     if value in {"毫升", "ml"}:
-        return "ml"
+        return "mL"
     if value in {"升", "l"}:
         return "L"
     return raw.strip()
@@ -334,13 +336,19 @@ def _split_numeric_tail(text: str) -> tuple[str, float | None, str | None] | Non
     qty = float(raw_qty)
     if not (0 < qty <= 10000):
         return None
+    glued = not match.group(2).startswith(" ")
     qty = int(qty) if qty.is_integer() else round(qty, 3)
     unit = _normalize_unit(qty_match.group(2)) if qty_match.group(2) else None
+    if unit is None and re.match(r"^\d+\.\d+\.\d", tail):
+        return name, None, None
     if unit is None and len(raw_qty.split(".")[-1]) == 3:
         if qty >= 10:
             # Concatenated columns such as "32.006.00" are ambiguous; do not guess.
             return name, None, None
         unit = "kg"
+    if unit is None and ((glued and qty >= 50) or qty > 99):
+        # Glued large integers like "绿豆沙3001 3.50" come from misread volume specs (300ml + 1).
+        return name, None, None
     return name, qty, unit
 
 
@@ -348,12 +356,48 @@ def _extract_qty_and_unit(text: str) -> tuple[str, float | None, str | None]:
     """Extract quantity/unit from a product line before the price columns.
 
     Handles "鸡蛋 1盒", "土豆 0.500kg", "苹果 x2", "苹果 2x", "牛奶*3",
+    fresh e-commerce specs ("约300g/份 x2"), pricing suffixes ("./KG", "/斤(原价4.98)"),
     and receipt rows such as "莲藕 0.378 4.76 1.80".
     """
+    text = INLINE_MERGED_SKU_TAIL_RE.sub("", text).strip()
+    text = INLINE_MERGED_PRICE_MULT_TAIL_RE.sub("", text).strip()
+    text = DOUBLE_DOT_TAIL_RE.sub("", text).strip()
+    while True:
+        trimmed_tag = ORIG_PRICE_TAG_RE.sub("", text).strip()
+        if trimmed_tag == text or not trimmed_tag:
+            break
+        text = trimmed_tag
+
+    pricing_unit_hint: str | None = None
+    pu = PRICING_UNIT_SUFFIX_RE.search(text)
+    if pu and not ECOMMERCE_SPEC_QTY_RE.match(_strip_trailing_prices(text)):
+        # Keep package net weight specs like "粉丝180g/包" without wiping the quantity if multiplied;
+        # strip loose weigh suffixes like "油麦菜./KG", "老豆腐/斤".
+        prefix = text[:pu.start()].strip()
+        if prefix and not re.search(r"\d\s*(?:g|kg|ml|l|枚|粒|个)$", prefix, re.IGNORECASE):
+            pricing_unit_hint = _normalize_unit(pu.group(1))
+            text = prefix
+    paren_u = PAREN_UNIT_SUFFIX_RE.search(text)
+    if paren_u and pricing_unit_hint is None:
+        pricing_unit_hint = _normalize_unit(paren_u.group(1))
+
+    cleaned_for_spec = _strip_trailing_prices(text)
+    spec_match = ECOMMERCE_SPEC_QTY_RE.match(cleaned_for_spec)
+    if spec_match:
+        spec_name = re.sub(r"[.,。，(\[（【]+$", "", spec_match.group(1)).strip()
+        spec_unit = _normalize_unit(spec_match.group(2))
+        raw_mult = spec_match.group(3)
+        if spec_name and raw_mult:
+            val = float(raw_mult.replace(",", "."))
+            if 0 < val <= 10000:
+                return spec_name, (int(val) if val.is_integer() else round(val, 3)), spec_unit
+        elif spec_name and cleaned_for_spec != text.strip():
+            return spec_name, 1, spec_unit
     concatenated = _split_numeric_tail(text)
     if concatenated is not None:
-        return concatenated
-    cleaned = _strip_trailing_prices(text)
+        c_name, c_qty, c_unit = concatenated
+        return c_name, c_qty, c_unit or pricing_unit_hint
+    cleaned = cleaned_for_spec
     qty: float | None = None
     unit: str | None = None
 
@@ -372,18 +416,24 @@ def _extract_qty_and_unit(text: str) -> tuple[str, float | None, str | None]:
                 qty = round(val, 3)
             cleaned = cleaned[:multiplier.start()].strip()
         else:
-            # A trailing bare number is a quantity only when no unit is present.
+            # A trailing bare number is a quantity only when no unit is present and range is plausible.
             bare = re.search(r"(?:^|\s)(\d+(?:[.,]\d{1,3})?)\s*$", cleaned)
             if bare:
                 val = float(bare.group(1).replace(",", "."))
-                if 0 < val <= 10000:
+                if 0 < val <= 99:
                     qty = round(val, 3)
                 cleaned = cleaned[:bare.start()].strip()
 
-    cleaned = re.sub(r"[.,。，]+$", "", cleaned).strip()
+    cleaned = re.sub(r"[.,。，、(\[（【]+$", "", cleaned).strip()
     if qty is not None and float(qty).is_integer():
         qty = int(qty)
-    return cleaned, qty, unit
+    return cleaned, qty, unit or pricing_unit_hint
+
+
+def _is_table_header(line: str) -> bool:
+    if not line or STOP_LINE_RE.match(line) or re.search(r"\d", line):
+        return False
+    return bool(TABLE_HEADER_RE.search(line))
 
 
 def _looks_like_product_line(line: str) -> bool:
@@ -391,7 +441,7 @@ def _looks_like_product_line(line: str) -> bool:
         return False
     if _is_non_food(line) or STOP_LINE_RE.match(line) or HEADER_OR_META_RE.match(line):
         return False
-    if TABLE_HEADER_RE.search(line) and not re.search(r"\d{4}", line):
+    if _is_table_header(line):
         return False
     return bool(re.search(r"\d", line) or re.search(r"(?:kg|g|斤|两|个|袋|盒|瓶|包|份|块|颗|根|条|只|箱|听|罐|支|把|件|枚|片|束|扎)", line, re.IGNORECASE))
 
@@ -422,7 +472,7 @@ def _parse_numeric_followup(line: str) -> tuple[float | None, str | None] | None
         return None
     explicit_unit = m.group(2)
     if explicit_unit:
-        u = "kg" if explicit_unit.lower() == "kg" else "g" if explicit_unit.lower() == "g" else explicit_unit
+        u = _normalize_unit(explicit_unit)
     elif "." in raw_num and len(raw_num.split(".")[1]) == 3:
         u = "kg"
     else:
@@ -434,10 +484,7 @@ def _parse_numeric_followup(line: str) -> tuple[float | None, str | None] | None
 def parse_receipt_lines(lines: list[str]) -> list[dict[str, Any]]:
     """Parse Chinese receipt text lines into editable fridge candidate items."""
     normalized_lines = [_normalize_line(raw) for raw in lines]
-    has_table_header = any(
-        bool(l and TABLE_HEADER_RE.search(l) and not re.search(r"\d{4}", l))
-        for l in normalized_lines
-    )
+    has_table_header = any(_is_table_header(l) for l in normalized_lines)
 
     rows: list[dict[str, Any]] = []
     in_table = False
@@ -445,8 +492,12 @@ def parse_receipt_lines(lines: list[str]) -> list[dict[str, Any]]:
     for raw, line in zip(lines, normalized_lines):
         if not line:
             continue
-        if rows and line == "小计":
-            break
+        if CAMERA_WATERMARK_RE.match(line):
+            continue
+        if line in {"小计", "小計"}:
+            if rows:
+                break
+            continue
         if STOP_LINE_RE.match(line):
             if rows or in_table:
                 break
@@ -455,10 +506,13 @@ def parse_receipt_lines(lines: list[str]) -> list[dict[str, Any]]:
             if rows:
                 break
             continue
-        if TABLE_HEADER_RE.search(line) and not re.search(r"\d{4}", line):
+        if _is_table_header(line):
             in_table = True
             continue
         if has_table_header and not in_table:
+            continue
+        if not in_table and rows and REFUND_ONLY_RE.match(line):
+            rows.pop()
             continue
         if HEADER_OR_META_RE.match(line) or PROMO_OR_NOTE_RE.search(line):
             continue
@@ -483,14 +537,15 @@ def parse_receipt_lines(lines: list[str]) -> list[dict[str, Any]]:
             rows[-1]["receiptLine"] = (rows[-1]["receiptLine"] + " " + raw)[:160]
             continue
 
-        sku = SKU_PREFIX_RE.match(line)
-        coded = sku is not None
+        slash_sku = SLASH_SKU_PREFIX_RE.match(line)
+        sku = None if slash_sku else SKU_PREFIX_RE.match(line)
+        coded = (slash_sku is not None) or (sku is not None)
         if not coded and not in_table and not _looks_like_product_line(line):
             continue
         if not coded and re.match(r"^[^\u3400-\u9fffA-Za-z]*[?'’:]", line):
             continue
 
-        candidate_text = sku.group(2) if sku else ITEM_INDEX_PREFIX_RE.sub("", line).strip()
+        candidate_text = slash_sku.group(1) if slash_sku else (sku.group(2) if sku else ITEM_INDEX_PREFIX_RE.sub("", line).strip())
         name, qty, explicit_unit = _extract_qty_and_unit(candidate_text)
         name = name.rstrip(" (（").strip()
         if not re.search(r"[\u3400-\u9fffA-Za-z]", name) or len(name) > 80:
@@ -503,8 +558,8 @@ def parse_receipt_lines(lines: list[str]) -> list[dict[str, Any]]:
         rows.append({
             "name": name,
             "quantity": qty,
-            "unit": explicit_unit or suggest_unit(name),
-            "location": suggest_location(name),
+            "unit": explicit_unit or "个",
+            "location": "冷藏",
             "expiry": "",
             "source": "manual",
             "receiptLine": raw[:160],

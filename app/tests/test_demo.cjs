@@ -122,14 +122,24 @@ test('demo mode supports image, single, receipt, and video recognition plus shop
   assert.equal(video.frames, 4);
   assert.ok(video.candidates.length >= 3);
 
-  // Inventory add with alias resolution + estimate + consume + 3-way merge
+  // Inventory add with alias resolution + estimate, while preserveName keeps verbatim receipt name
   const added = await env.api.write('item.add', {
-    items: [{ name: '西红柿', quantity: 2, unit: '个', location: '冷藏', expiry: '', source: 'estimate' }],
+    items: [
+      { name: '西红柿', quantity: 2, unit: '个', location: '冷藏', expiry: '', source: 'estimate' },
+      { name: '西红柿', quantity: 1, unit: '个', location: '冷藏', expiry: '', source: 'manual', preserveName: true },
+    ],
   });
   const got = await env.api.call('item.get', { id: added.ids[0] });
   assert.equal(got.item.name, '番茄');
   assert.equal(got.item.aliasOf, '西红柿');
   assert.ok(got.item.expiry);
+  const verbatim = await env.api.call('item.get', { id: added.ids[1] });
+  assert.equal(verbatim.item.name, '西红柿');
+  assert.equal(verbatim.item.aliasOf, undefined);
+
+  const receiptSample = env.api.demoSample('receipt');
+  assert.deepEqual(Array.from(receiptSample.candidates.slice(0, 2), c => c.name), ['有机西兰花', '鲜嫩青椒']);
+  assert.equal(receiptSample.candidates.every(c => c.location === '冷藏' && c.preserveName === true), true);
 
   // Shopping deduplication & toggle
   const dup = await env.api.write('shopping.add', { name: '西兰花' });

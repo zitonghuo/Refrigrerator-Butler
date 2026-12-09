@@ -138,11 +138,11 @@ const DEMO_VISION_SAMPLES = {
       '合计 61.50',
     ],
     candidates: [
-      { name: '西兰花', quantity: 1, unit: '颗', location: '冷藏', expiry: '', source: 'estimate', confidence: 0.95, receiptLine: '1 有机西兰花 1颗 6.80' },
-      { name: '青椒', quantity: 2, unit: '个', location: '冷藏', expiry: '', source: 'estimate', confidence: 0.93, receiptLine: '2 鲜嫩青椒 2个 4.50' },
-      { name: '巴氏鲜牛奶', quantity: 950, unit: 'mL', location: '冷藏', expiry: '', source: 'manual', confidence: 0.96, receiptLine: '3 巴氏鲜牛奶 950mL 15.90' },
-      { name: '猪里脊肉', quantity: 0.5, unit: 'kg', location: '冷藏', expiry: '', source: 'estimate', confidence: 0.92, receiptLine: '4 猪里脊肉 0.500kg 22.80' },
-      { name: '生抽酱油', quantity: 1, unit: '瓶', location: '常温', expiry: '', source: 'estimate', confidence: 0.90, receiptLine: '5 生抽酱油 1瓶 11.50' },
+      { name: '有机西兰花', quantity: 1, unit: '颗', unitChosen: true, preserveName: true, location: '冷藏', expiry: '', source: 'manual', confidence: 0.95, receiptLine: '1 有机西兰花 1颗 6.80' },
+      { name: '鲜嫩青椒', quantity: 2, unit: '个', unitChosen: true, preserveName: true, location: '冷藏', expiry: '', source: 'manual', confidence: 0.93, receiptLine: '2 鲜嫩青椒 2个 4.50' },
+      { name: '巴氏鲜牛奶', quantity: 950, unit: 'mL', unitChosen: true, preserveName: true, location: '冷藏', expiry: '', source: 'manual', confidence: 0.96, receiptLine: '3 巴氏鲜牛奶 950mL 15.90' },
+      { name: '猪里脊肉', quantity: 0.5, unit: 'kg', unitChosen: true, preserveName: true, location: '冷藏', expiry: '', source: 'manual', confidence: 0.92, receiptLine: '4 猪里脊肉 0.500kg 22.80' },
+      { name: '生抽酱油', quantity: 1, unit: '瓶', unitChosen: true, preserveName: true, location: '冷藏', expiry: '', source: 'manual', confidence: 0.90, receiptLine: '5 生抽酱油 1瓶 11.50' },
     ],
   },
   video: {
@@ -822,7 +822,9 @@ async function handle(action, data = {}, key) {
       const ids = [];
       for (const raw of data.items) {
         const base = fields(raw);
-        const resolved = resolveAlias(home, base.name);
+        const resolved = raw.preserveName === true
+          ? { name: base.name, aliasOf: '' }
+          : resolveAlias(home, base.name);
         const item = {
           ...base,
           name: resolved.name,

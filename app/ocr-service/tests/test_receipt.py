@@ -29,10 +29,10 @@ def test_parses_weight_and_quantity_without_a_table_header():
         "土豆 0.500kg 5.00 2.50",
         "牛奶 12.80",
     ])
-    assert [(row["name"], row["quantity"], row["unit"]) for row in rows] == [
-        ("金针菇", 2, "袋"),
-        ("土豆", 0.5, "kg"),
-        ("牛奶", None, "袋"),
+    assert [(row["name"], row["quantity"], row["unit"], row["location"]) for row in rows] == [
+        ("金针菇", 2, "袋", "冷藏"),
+        ("土豆", 0.5, "kg", "冷藏"),
+        ("牛奶", None, "个", "冷藏"),
     ]
 
 
@@ -91,10 +91,10 @@ def test_real_supermarket_aeon_format_with_index_sku_qty_and_promos():
         "应付总计：27.2",
         "实付总计：20.2",
     ])
-    assert [(r["name"], r["quantity"], r["unit"]) for r in rows] == [
-        ("大白菜", 1, "颗"),
-        ("白萝卜", 1, "根"),
-        ("旺选专供-客家佬豆腐花280g", 1, "盒"),
+    assert [(r["name"], r["quantity"], r["unit"], r["location"]) for r in rows] == [
+        ("大白菜", 1, "个", "冷藏"),
+        ("白萝卜", 1, "个", "冷藏"),
+        ("旺选专供-客家佬豆腐花280g", 1, "个", "冷藏"),
     ]
 
 
@@ -109,8 +109,72 @@ def test_real_supermarket_seven_fresh_and_barcode_typo_lines():
         "2100001J08703 8.70",
         "合计：3件 54.92",
     ])
-    assert [(r["name"], r["quantity"], r["unit"]) for r in rows] == [
-        ("海霸王白菜猪肉水饺600g", 1, "袋"),
-        ("谷饲黄牛牛嫩肉称重", 0.364, "kg"),
-        ("土豆", None, "个"),
+    assert [(r["name"], r["quantity"], r["unit"], r["location"]) for r in rows] == [
+        ("海霸王白菜猪肉水饺600g", 1, "个", "冷藏"),
+        ("谷饲黄牛牛嫩肉称重", 0.364, "kg", "冷藏"),
+        ("土豆", None, "个", "冷藏"),
     ]
+
+
+def test_normalizes_ml_to_mL_and_parses_fresh_ecommerce_order_lines():
+    rows = parse_receipt_lines([
+        "已完成",
+        "预计送达 10:30",
+        "有机菠菜 约300g/份 x2 ¥9.80",
+        "速冻虾仁水饺 500g/袋 ×2 29.80",
+        "车厘子 约250g/盒 x1 39.90",
+        "已退款 ¥39.90",
+        "鲜榨橙汁 500ml 12.00",
+        "保温袋 1个 1.00",
+        "骑手配送费 3.00",
+        "共4件商品",
+        "实付金额 55.60",
+    ])
+    assert [(r["name"], r["quantity"], r["unit"], r["location"]) for r in rows] == [
+        ("有机菠菜", 2, "份", "冷藏"),
+        ("速冻虾仁水饺", 2, "袋", "冷藏"),
+        ("鲜榨橙汁", 500, "mL", "冷藏"),
+    ]
+
+
+def test_real_receipt_defects_watermarks_ocr_typos_pricing_suffixes_and_glued_numbers():
+    # Covers defects observed across 20 real Wikimedia Commons Chinese receipts.
+    rows = parse_receipt_lines([
+        "微信支付",
+        "总金额：35.00",
+        "实收金额：35.00",
+        "品名 单价X数量",
+        "小计",
+        "379522 李锦记蒸鱼豉油410m1 ￥99.80x0.364 36.32",
+        "102537 Y10.80x1 10.80",
+        "1.01147/特价蔬菜 5.02",
+        "老豆腐/斤（原价4.98)",
+        "油麦菜./KG",
+        "6932009600629谷金绿豆沙3001 3.50",
+        "润之家苏打饼干(芝麻味)400g 1.09.99 9.99",
+        "韩式炸鸡 6907992107622 13.9 1 13.9",
+        "为您节省12.13",
+        "正常额25.3特价额18.",
+        "售出商品数：6件，合计：35.00",
+        "REDMl Note 13 Pro 2026.10.18 17:59",
+    ])
+    assert [(r["name"], r["quantity"], r["unit"], r["location"]) for r in rows] == [
+        ("李锦记蒸鱼豉油410mL", 1, "个", "冷藏"),
+        ("特价蔬菜", None, "个", "冷藏"),
+        ("老豆腐", None, "斤", "冷藏"),
+        ("油麦菜", None, "kg", "冷藏"),
+        ("谷金绿豆沙", None, "个", "冷藏"),
+        ("润之家苏打饼干(芝麻味)400g", None, "个", "冷藏"),
+        ("韩式炸鸡", None, "个", "冷藏"),
+    ]
+
+    # Empty table followed by total must NOT leak nutrition table lines below.
+    empty_rows = parse_receipt_lines([
+        "商品名称",
+        "6924686501047 单价 效量 金额 晨光",
+        "应付 9.9",
+        "营养成分表",
+        "蛋白质 1.2克 2%",
+        "脂肪 1.5克 2%",
+    ])
+    assert empty_rows == []

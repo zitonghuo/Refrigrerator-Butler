@@ -304,6 +304,11 @@ Page({
       this.setData({ suggestion: parseLabel(result.lines), status: '请对照包装核对。空白或冲突字段不会自动填写。' });
     });
   },
+  applyEstimatedExpiry() {
+    const sug = this.data.suggestion;
+    if (!sug || !sug.estimatedExpiry || this.data.busy) return;
+    this.setData({ 'suggestion.expiry': sug.estimatedExpiry, confirmed: false });
+  },
   recognizeFood(e) {
     if (!this.data.cloudEnabled) return;
     return api.run(this, async () => {
@@ -363,7 +368,10 @@ Page({
         this.setData({ status: '' });
         throw error instanceof Error ? error : Error('照片处理失败，请重新选择照片。');
       }
-      this.setFoods(foods.map(prepareFood), { attentionOnly: false, status:(receipt ? '云端读票用时 ' + elapsed + ' 秒。' : '') + (foods.length ? '待确认与缺项已自动置顶高亮，请核对后入库。' : '未读到明确名称，可裁剪后再试。') }, true);
+      const prepared = receipt
+        ? foods.map(row => prepareFood({ ...row, unit: row.unit || '个', location: row.location || '冷藏', unitChosen: true, preserveName: true }))
+        : foods.map(prepareFood);
+      this.setFoods(prepared, { attentionOnly: false, status:(receipt ? '云端读票用时 ' + elapsed + ' 秒。' : '') + (foods.length ? '待确认与缺项已自动置顶高亮，请核对后入库。' : '未读到明确名称，可裁剪后再试。') }, true);
     });
   },
   chooseUnit(e) {
@@ -457,6 +465,7 @@ Page({
         }
         return { name, quantity: food.quantity, unit: food.unit.trim(), location: food.location,
           expiry: food.expiry || '', source: food.source || 'manual',
+          ...(food.receiptLine || food.preserveName ? { preserveName: true } : {}),
           ...(index === 0 && photo && !photo.itemId ? { mediaId: photo.id } : {}) };
       });
       if (!await api.ensure()) return;

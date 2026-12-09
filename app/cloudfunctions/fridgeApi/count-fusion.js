@@ -2,6 +2,8 @@
 // Counts come only from unique detector IDs, never from a model's numeric guess.
 const ALIAS_MAP = {
   西红柿: '番茄',
+  大西红柿: '番茄',
+  小番茄: '圣女果',
   马铃薯: '土豆',
   洋芋: '土豆',
   青瓜: '黄瓜',
@@ -16,14 +18,29 @@ const ALIAS_MAP = {
   彩椒: '甜椒',
   灯笼椒: '甜椒',
   蒜头: '大蒜',
+  蒜瓣: '大蒜',
+  老姜: '生姜',
+  子姜: '生姜',
+  青萝卜: '萝卜',
 };
 
+// Explicit packaging qualifiers take priority over food-type defaults (e.g. 瓶装牛奶 -> 瓶).
 const CONTAINER_UNIT_RULES = [
-  ['盒', /盒装|豆腐|酸奶|布丁|草莓盒|蓝莓盒/],
-  ['瓶', /瓶装|饮料|果汁|可乐|矿泉水|啤酒|酱油|生抽|老抽|陈醋|米醋|料酒/],
+  ['箱', /整箱|箱装|礼盒/],
+  ['桶', /桶装/],
+  ['听', /听装|易拉罐/],
+  ['罐', /罐装|罐头|午餐肉|奶粉|豆豉鲮鱼|八宝粥/],
+  ['瓶', /瓶装/],
+  ['袋', /袋装/],
+  ['盒', /盒装/],
+  ['包', /包装/],
+  ['袋', /速冻|水饺|饺子|汤圆|馄饨|抄手|云吞|手抓饼|吐司|面包|挂面|面粉|大米|小米|糯米|糙米|黑米|干香菇|干木耳|腐竹|粉丝|粉条|薯片|饼干|牛肉干|猪肉脯|肉松|虾滑|鱼丸|贡丸|牛肉丸|肉丸|鱼豆腐|蟹棒|蟹柳/],
+  ['包', /方便面|泡面|火锅底料|榨菜|海苔|紫菜|咖啡粉|麦片|燕麦(?!奶)/],
+  ['盒', /(?:^|[^鱼])豆腐(?!干|皮|乳)|酸奶|布丁|草莓盒|蓝莓盒|纯牛奶|鲜牛奶|巴氏奶|常温奶|灭菌乳|牛奶|燕麦奶|豆奶|椰奶|牛奶盒|鸡蛋盒|奶酪|芝士|黄油/],
+  ['瓶', /饮料|果汁|橙汁|苹果汁|可乐|雪碧|芬达|苏打水|气泡水|矿泉水|纯净水|啤酒|红酒|白酒|酱油|生抽|老抽|陈醋|米醋|白醋|香醋|料酒|蚝油|食用油|花生油|橄榄油|菜籽油|调和油|香油|芝麻油|蜂蜜|老干妈|腐乳|果酱|番茄酱|沙拉酱|豆瓣酱|蒜蓉酱|养乐多|乳酸菌|茶饮|冰红茶|绿茶|乌龙茶|凉茶|奶茶|椰子水|咖啡|豆浆/],
 ];
 
-const UNCOUNTABLE_RE = /肉|排骨|里脊|五花|牛腩|牛排|鱼|虾|蟹|贝|葡萄|提子|樱桃|蓝莓|草莓|圣女果|小番茄|豆角|四季豆|青豆|豌豆|毛豆|菠菜|油菜|菜心|小白菜|空心菜|韭菜|香菜|芹菜|小葱|菇|木耳|银耳|大米|面粉|面条|食用油|牛奶|豆浆|汤|酱/;
+const UNCOUNTABLE_RE = /肉|排骨|里脊|五花|牛腩|牛排|鱼|虾|蟹|贝|葡萄|提子|樱桃|蓝莓|草莓|圣女果|小番茄|豆角|四季豆|青豆|豌豆|毛豆|菠菜|油菜|菜心|小白菜|空心菜|韭菜|香菜|芹菜|小葱|菇|木耳|银耳|大米|面粉|面条|食用油|汤|酱/;
 
 const PRODUCE_UNIT_RULES = [
   ['根', /黄瓜|胡萝卜|白萝卜|青萝卜|萝卜|玉米|香蕉|丝瓜|苦瓜|山药|莲藕|香肠|火腿肠|大葱|西葫芦/],
@@ -31,9 +48,56 @@ const PRODUCE_UNIT_RULES = [
   ['个', /苹果|梨|橙|橘|柑|柚|柠檬|番茄|土豆|红薯|鸡蛋|鸭蛋|鹅蛋|皮蛋|咸鸭蛋|桃|杏|李|柿|猕猴桃|牛油果|芒果|火龙果|木瓜|石榴|百香果|西瓜|哈密瓜|甜瓜|菠萝|南瓜|冬瓜|茄子|青椒|甜椒|辣椒|洋葱|馒头|包子/],
 ];
 
-function canonicalName(name) {
+const PANTRY_LOCATION_RE = /大米|丝苗米|香米|东北米|籼米|粳米|小米|糯米(?!饭)|糙米|黑米|面粉|糯米粉|粘米粉|淀粉|挂面|方便面|泡面|意面|意大利面|食用油|花生油|橄榄油|菜籽油|调和油|香油|芝麻油|酱油|生抽|老抽|豉油|鱼露|陈醋|米醋|白醋|香醋|料酒|白糖|冰糖|红糖|食盐|蜂蜜|味精|鸡精|胡椒粉|花椒|八角|桂皮|干辣椒|牛肉干|猪肉脯|肉松|奶粉|干货|干香菇|干木耳|干腐竹|腐竹|粉丝|粉条|紫菜|绿豆(?!芽|沙|糕)|红豆(?!沙|糕|包)|黄豆(?!芽|酱|浆)|红枣|枸杞|桂圆干|葡萄干|坚果|核桃|杏仁|花生|瓜子|腰果|茶叶|咖啡|饼干|薯片|巧克力|糖果|罐头|午餐肉|豆豉鲮鱼|纯牛奶|常温奶|灭菌乳|矿泉水|纯净水|土豆|马铃薯|洋芋|红薯|地瓜|番薯|紫薯|洋葱|大蒜|蒜头|生姜|老姜/;
+const CHILLED_OVERRIDE_RE = /冰鲜|冷鲜|鲜肉|卤|熟食|烧鸡|烤鸭|火腿|培根|烤肠|香肠/;
+const FROZEN_LOCATION_RE = /速冻|冷冻|水饺|饺子|汤圆|馄饨|抄手|云吞|手抓饼|冰淇淋|雪糕|冷饮|冰棒|虾仁|虾滑|鱼丸|贡丸|牛肉丸|肉丸|鱼豆腐|蟹棒|蟹柳|牛排|牛腩|牛腱|羊排|羊肉卷|肥牛|排骨|五花肉|梅花肉|里脊|肉馅|鸡胸|鸡腿|鸡翅|鸡爪|鸭腿|鸭翅|鱼块|鳕鱼|冻虾|冻肉|冻玉米/;
+
+function suggestLocation(name) {
+  const n = typeof name === 'string' ? name.trim() : '';
+  if (!n) return '冷藏';
+  if (PANTRY_LOCATION_RE.test(n)) return '常温';
+  if (CHILLED_OVERRIDE_RE.test(n)) return '冷藏';
+  if (FROZEN_LOCATION_RE.test(n)) return '冷冻';
+  return '冷藏';
+}
+
+function resolveFamilyAlias(value, familyAliases) {
+  if (!value || !familyAliases || typeof familyAliases !== 'object' || Array.isArray(familyAliases)) {
+    return value;
+  }
+  let current = value;
+  const seen = new Set([current]);
+  for (let i = 0; i < 6; i++) {
+    const entry = familyAliases[current];
+    const next = typeof entry === 'string' ? entry.trim() : (entry && typeof entry.to === 'string' ? entry.to.trim() : '');
+    if (!next || seen.has(next)) break;
+    seen.add(next);
+    current = next;
+  }
+  return current;
+}
+
+function canonicalName(name, familyAliases = null) {
   const trimmed = typeof name === 'string' ? name.trim() : '';
-  return ALIAS_MAP[trimmed] || trimmed;
+  if (!trimmed) return '';
+  const directFamily = resolveFamilyAlias(trimmed, familyAliases);
+  if (directFamily !== trimmed) return directFamily;
+  const builtin = ALIAS_MAP[trimmed] || trimmed;
+  return resolveFamilyAlias(builtin, familyAliases);
+}
+
+function applyFamilyAliases(rows, familyAliases) {
+  if (!Array.isArray(rows) || !familyAliases || typeof familyAliases !== 'object') return rows;
+  const seen = new Set();
+  const out = [];
+  for (const row of rows) {
+    const rawName = typeof row?.name === 'string' ? row.name.trim() : '';
+    const fam = resolveFamilyAlias(rawName, familyAliases);
+    if (!fam || seen.has(fam)) continue;
+    seen.add(fam);
+    out.push(fam !== rawName ? { ...row, name: fam, aliasOf: rawName } : row);
+  }
+  return out;
 }
 
 function countableUnit(name) {
@@ -47,11 +111,11 @@ function countableUnit(name) {
   return null;
 }
 
-function applyCounts(rows, raw, objectCount) {
+function applyCounts(rows, raw, objectCount, familyAliases = null) {
   const items = Array.isArray(raw?.candidates) ? raw.candidates : [];
   const claimants = new Map();
   for (const item of items) {
-    const key = canonicalName(item?.name);
+    const key = canonicalName(item?.name, familyAliases);
     if (!key || !Array.isArray(item.ids)) continue;
     for (const id of new Set(item.ids)) {
       if (!Number.isInteger(id) || id < 1 || id > objectCount) continue;
@@ -63,10 +127,12 @@ function applyCounts(rows, raw, objectCount) {
   const seenCanonical = new Set();
   const dedupedRows = [];
   for (const row of rows) {
-    const key = canonicalName(row.name);
+    const rawName = typeof row?.name === 'string' ? row.name.trim() : '';
+    const key = canonicalName(rawName, familyAliases);
     if (!key || seenCanonical.has(key)) continue;
     seenCanonical.add(key);
-    dedupedRows.push({ ...row, name: key });
+    const byFamily = resolveFamilyAlias(rawName, familyAliases) !== rawName;
+    dedupedRows.push({ ...row, name: key, ...(byFamily ? { aliasOf: rawName } : {}) });
   }
 
   return dedupedRows.map(row => {
@@ -105,14 +171,14 @@ function applyCounts(rows, raw, objectCount) {
   });
 }
 
-function applyVideoCounts(rows, raw, frameObjectCounts) {
+function applyVideoCounts(rows, raw, frameObjectCounts, familyAliases = null) {
   const counts = Array.isArray(frameObjectCounts) ? frameObjectCounts : [];
   const totalFrames = counts.length;
   const claimantsByFrame = counts.map(() => new Map());
   const items = Array.isArray(raw?.candidates) ? raw.candidates : [];
 
   for (const item of items) {
-    const key = canonicalName(item?.name);
+    const key = canonicalName(item?.name, familyAliases);
     if (!key || !Array.isArray(item.frames)) continue;
     for (const entry of item.frames) {
       const frameNo = entry?.frame;
@@ -131,10 +197,12 @@ function applyVideoCounts(rows, raw, frameObjectCounts) {
   const seenCanonical = new Set();
   const dedupedRows = [];
   for (const row of rows) {
-    const key = canonicalName(row.name);
+    const rawName = typeof row?.name === 'string' ? row.name.trim() : '';
+    const key = canonicalName(rawName, familyAliases);
     if (!key || seenCanonical.has(key)) continue;
     seenCanonical.add(key);
-    dedupedRows.push({ ...row, name: key });
+    const byFamily = resolveFamilyAlias(rawName, familyAliases) !== rawName;
+    dedupedRows.push({ ...row, name: key, ...(byFamily ? { aliasOf: rawName } : {}) });
   }
 
   return dedupedRows.map(row => {
@@ -184,4 +252,4 @@ function applyVideoCounts(rows, raw, frameObjectCounts) {
   });
 }
 
-module.exports = { applyCounts, applyVideoCounts, canonicalName, countableUnit };
+module.exports = { applyCounts, applyVideoCounts, applyFamilyAliases, canonicalName, countableUnit, suggestLocation };

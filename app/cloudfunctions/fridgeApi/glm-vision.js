@@ -21,7 +21,26 @@ const VIDEO_CONSENT='zhipu-video-2026-12-07';
 const MAX_VIDEO_FRAMES=5;
 const MAX_VIDEO_FRAME_B64=140*1024;
 const MAX_VIDEO_TOTAL_B64=520*1024;
-const {applyCounts,applyVideoCounts}=require('./count-fusion');
+const {applyCounts,applyVideoCounts,applyFamilyAliases,suggestLocation}=require('./count-fusion');
+function sanitizeOcrItems(rawItems){
+  if(!Array.isArray(rawItems))return null;
+  const out=[];
+  for(const raw of rawItems.slice(0,20)){
+    if(!raw||typeof raw!=='object')continue;
+    const name=typeof raw.name==='string'?raw.name.trim().replace(/[\x00-\x1f]/g,'').slice(0,80):'';
+    if(!name)continue;
+    const rawUnit=typeof raw.unit==='string'?raw.unit.trim().slice(0,12):'';
+    const unit=rawUnit.toLowerCase()==='ml'?'mL':(rawUnit||'个');
+    const quantity=typeof raw.quantity==='number'&&Number.isFinite(raw.quantity)&&raw.quantity>0&&raw.quantity<=10000
+      ?Math.round(raw.quantity*1000)/1000:null;
+    const row={name,quantity,unit,location:'冷藏',expiry:'',source:'manual'};
+    if(typeof raw.receiptLine==='string'&&raw.receiptLine.trim()){
+      row.receiptLine=raw.receiptLine.trim().replace(/[\x00-\x1f]/g,'').slice(0,160);
+    }
+    out.push(row);
+  }
+  return out;
+}
 const BLOCKED_NAMES=['塔可','墨西哥','鹰嘴豆','洋蓟','抱子甘蓝','黑莓','树莓','覆盆子','椰子','青柠','无花果','葫芦瓜','腌黄瓜','酸黄瓜','李子干','西梅干','芜菁','taco','chickpea','artichoke','brussels sprouts','blackberry','raspberry','coconut','lime','fig','gourd','pickle','prune','turnip','clementine'];
 const blocked=name=>{const lower=name.toLowerCase();return BLOCKED_NAMES.some(term=>lower.includes(term.toLowerCase()));};
 const ACTIONS=new Set(['vision.status','vision.recognize']);
@@ -55,18 +74,20 @@ function parseJsonLoose(content){
   }
   throw Error('format');
 }
-function parse(content, single = false){
+function parse(content, single = false, receipt = false){
   if(typeof content!=='string'||content.length>16000)throw Error('format');
   const value = parseJsonLoose(content);
   const candidates = Array.isArray(value) ? value : value?.candidates;
   if (!Array.isArray(candidates)) throw Error('format');
   const names=new Set();
+  const maxLen = receipt ? 80 : 40;
   return candidates.slice(0,20).flatMap(x=>{
     const label = typeof x === 'string' ? x : x?.name;
     if(typeof label!=='string')return [];
-    const name=label.trim().replace(/[\x00-\x1f]/g,'').slice(0,40);
-    if(!name||names.has(name)||(!single && blocked(name))||(single && names.size))return [];names.add(name);
-    const row={name,quantity:null,unit:'个',location:'冷藏',expiry:'',source:'manual',confidence:null};
+    const name=label.trim().replace(/[\x00-\x1f]/g,'').slice(0,maxLen);
+    if(!name||names.has(name)||(!single && !receipt && blocked(name))||(single && names.size))return [];names.add(name);
+    const row={name,quantity:null,unit:'个',location:receipt ? '冷藏' : suggestLocation(name),expiry:'',source:'manual',confidence:null};
+    if(receipt)row.preserveName=true;
     if(single && typeof x?.alternative === 'string'){
       const alt=x.alternative.trim().replace(/[\x00-\x1f]/g,'').slice(0,40);
       if(alt && alt!==name)row.alternatives=[alt];
@@ -135,10 +156,12 @@ function createVision({store,service,env={},request=requestHttps,clock=Date.now,
    const uid=auth.data.user.id;
    const rawGlobalLimit=Number(env.GLM_DAILY_GLOBAL_LIMIT);
    const globalLimit=Number.isInteger(rawGlobalLimit)&&rawGlobalLimit>0?rawGlobalLimit:0;
+   let familyAliases=null;
    await store.transaction(async tx=>{
     const u=await tx.get('fridge_users',uid);
     const h=u&&u.homeId&&await tx.get('fridge_homes',u.homeId);
     if(!u||!h||!h.members.some(m=>m.id===uid))throw fault('NO_HOME','请先创建或加入家庭');
+    familyAliases=h.aliases&&typeof h.aliases==='object'&&!Array.isArray(h.aliases)?h.aliases:null;
     const now=clock(),day=new Date(now+8*3600000).toISOString().slice(0,10),r=u.glmUsage||{};
     if((r.day===day&&r.count>=20)||(r.lastAt!=null&&now-r.lastAt<15000))throw fault('RATE_LIMIT','识别过于频繁或今日已达 20 次，请稍后再试。');
     if(globalLimit>0){
@@ -157,7 +180,8 @@ function createVision({store,service,env={},request=requestHttps,clock=Date.now,
       const parsedOcr=JSON.parse(await readBody(ocrRes,128000));
       if(Array.isArray(parsedOcr.lines)){
        const cleanLines=parsedOcr.lines.filter(line=>typeof line==='string').slice(0,120).map(line=>line.slice(0,160));
-       return {ok:true,data:{lines:cleanLines,receiptEngine:'ocr-service'}};
+       const cleanItems=sanitizeOcrItems(parsedOcr.items);
+       return {ok:true,data:{lines:cleanLines,...(cleanItems?{items:cleanItems}:{}),receiptEngine:'ocr-service'}};
       }
      }
     }catch{/* Fall back to GLM receipt transcription when configured. */}
@@ -238,10 +262,14 @@ function createVision({store,service,env={},request=requestHttps,clock=Date.now,
        if (!Array.isArray(lines)) throw Error('format');
        return {ok:true,data:{lines:lines.filter(line=>typeof line === 'string').slice(0,100).map(line=>line.slice(0,160))}};
      }
-     let candidates=parse(choice?.message?.content, d.kind === 'single');
-     if(hasVideoObjects)candidates=applyVideoCounts(candidates,parseJsonLoose(choice.message.content),frameObjectCounts);
-     else if(objectCount)candidates=applyCounts(candidates,parseJsonLoose(choice.message.content),objectCount);
-     else if(countRequested)candidates=candidates.map(row=>({...row,countNote:'计数暂不可用，请手动填写数量'}));
+     const isReceipt = d.kind === 'receipt';
+     let candidates=parse(choice?.message?.content, d.kind === 'single', isReceipt);
+     if(hasVideoObjects)candidates=applyVideoCounts(candidates,parseJsonLoose(choice.message.content),frameObjectCounts,familyAliases);
+     else if(objectCount)candidates=applyCounts(candidates,parseJsonLoose(choice.message.content),objectCount,familyAliases);
+     else{
+      if(familyAliases && !isReceipt)candidates=applyFamilyAliases(candidates,familyAliases);
+      if(countRequested)candidates=candidates.map(row=>({...row,countNote:'计数暂不可用，请手动填写数量'}));
+     }
      return {ok:true,data:isVideo ? {kind:'video',frames:videoFrames.length,candidates,countingStatus} : d.kind === 'single' ? {kind:'single',candidates,countingStatus} : {candidates,countingStatus}};
    } catch {
      throw fault('VISION_FORMAT','智谱已响应，但未返回完整的食材清单。请重新识别。');
