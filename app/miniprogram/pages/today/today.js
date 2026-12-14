@@ -8,6 +8,7 @@ function toRestoreRow(item) {
     location: item.location || '冷藏',
     expiry: item.expiry || '',
     source: item.source || 'manual',
+    ...(item.openedAt ? { openedAt: item.openedAt } : {}),
   };
 }
 

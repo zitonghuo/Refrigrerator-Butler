@@ -15,7 +15,7 @@ const DEMO_REMINDER_TEMPLATE_ID = 'demo-template-fridge-expiry-v1';
 const DAY_MS = 86400000;
 const BJ_OFFSET = 8 * 3600000;
 const LOCATIONS = ['冷藏', '冷冻', '常温'];
-const EDITABLE_FIELDS = ['name', 'unit', 'location', 'expiry', 'source'];
+const EDITABLE_FIELDS = ['name', 'unit', 'location', 'expiry', 'source', 'openedAt'];
 
 const SHELF_RULES = [
   { rule: '叶菜', test: /菠菜|生菜|油菜|小白菜|上海青|香菜|韭菜|芹菜|小葱/, 冷藏: 3, 冷冻: 30, 常温: 1 },
@@ -213,7 +213,9 @@ function fields(data) {
   check(data && typeof data === 'object', 'INVALID', '食材格式不正确');
   check(LOCATIONS.includes(data.location), 'INVALID', '请选择存放位置');
   check(['manual', 'label', 'estimate'].includes(data.source), 'INVALID', '日期来源不正确');
-  return { name: text(data.name), unit: text(data.unit, 12), location: data.location, expiry: validDate(data.expiry), source: data.source };
+  const out = { name: text(data.name), unit: text(data.unit, 12), location: data.location, expiry: validDate(data.expiry), source: data.source };
+  if (data.openedAt !== undefined) out.openedAt = validDate(data.openedAt);
+  return out;
 }
 function applyEstimate(item, nowMs) {
   if (!item) return item;
@@ -276,12 +278,13 @@ function buildSeed(nowMs = Date.now()) {
     createdAt: nowMs - (extra.ageHours || 12) * 3600000,
     ...(extra.aliasOf ? { aliasOf: extra.aliasOf } : {}),
     ...(extra.estimateBasis ? { estimateBasis: extra.estimateBasis } : {}),
+    ...(extra.openedAt ? { openedAt: extra.openedAt } : {}),
   });
 
   const items = [
     mkItem('d-yogurt', '酸奶', 2, '盒', '冷藏', -1, 'label', { ageHours: 140 }),
     mkItem('d-bokchoy', '上海青', 1, '把', '冷藏', -2, 'estimate', { ageHours: 120, estimateBasis: { days: 3, rule: '叶菜', location: '冷藏' } }),
-    mkItem('d-milk', '鲜牛奶', 1000, 'mL', '冷藏', 0, 'label', { ageHours: 96 }),
+    mkItem('d-milk', '鲜牛奶', 1000, 'mL', '冷藏', 0, 'label', { ageHours: 96, openedAt: addDays(nowMs, -1) }),
     mkItem('d-berry', '草莓', 1, '盒', '冷藏', 0, 'estimate', { ageHours: 60, estimateBasis: { days: 3, rule: '浆果', location: '冷藏' } }),
     mkItem('d-spinach', '菠菜', 1, '把', '冷藏', 1, 'estimate', { ageHours: 48, estimateBasis: { days: 3, rule: '叶菜', location: '冷藏' } }),
     mkItem('d-tomato', '番茄', 5, '个', '冷藏', 2, 'label', { ageHours: 40, aliasOf: '西红柿' }),
@@ -540,6 +543,7 @@ function todoList(home, nowMs) {
     groups[b].push({
       id: item.id, name: item.name, quantity: item.quantity, unit: item.unit,
       location: item.location || '冷藏', expiry: item.expiry, source: item.source || 'manual',
+      ...(item.openedAt ? { openedAt: item.openedAt } : {}),
       version: item.version, band: b,
     });
   }
@@ -881,6 +885,7 @@ async function handle(action, data = {}, key) {
       const ids = [];
       for (const raw of data.items) {
         const base = fields(raw);
+        if (!base.openedAt) delete base.openedAt;
         const resolved = raw.preserveName === true
           ? { name: base.name, aliasOf: '' }
           : resolveAlias(home, base.name);
@@ -912,15 +917,24 @@ async function handle(action, data = {}, key) {
         if (action === 'item.update' && Number.isInteger(data.version) && data.base && typeof data.base === 'object') {
           const incoming = fields(data);
           const base = fields(data.base);
+          const normVal = (obj, k) => (k === 'openedAt' ? (obj[k] || '') : obj[k]);
           const changed = [];
           const conflicts = [];
           for (const k of EDITABLE_FIELDS) {
-            if (incoming[k] === base[k]) continue;
-            if (item[k] !== base[k] && item[k] !== incoming[k]) conflicts.push(k);
+            if (k === 'openedAt' && incoming.openedAt === undefined && base.openedAt === undefined) continue;
+            const incV = normVal(incoming, k);
+            const baseV = normVal(base, k);
+            const curV = normVal(item, k);
+            if (incV === baseV) continue;
+            if (curV !== baseV && curV !== incV) conflicts.push(k);
             else changed.push(k);
           }
           if (!conflicts.length) {
-            for (const k of changed) item[k] = incoming[k];
+            for (const k of changed) {
+              const incV = normVal(incoming, k);
+              if (k === 'openedAt' && !incV) delete item.openedAt;
+              else item[k] = incV;
+            }
             if (changed.includes('expiry') || changed.includes('source')) applyEstimate(item, now);
             record(item, '修改资料', 0);
             item.version++;
@@ -940,6 +954,7 @@ async function handle(action, data = {}, key) {
       }
       if (action === 'item.update') {
         Object.assign(item, fields(data));
+        if (!item.openedAt) delete item.openedAt;
         applyEstimate(item, now);
         record(item, '修改资料', 0);
       } else {

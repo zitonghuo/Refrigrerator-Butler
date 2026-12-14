@@ -1,3 +1,4 @@
+<image class="page-bg-art" src="/images/bg-botanical-corner.png" mode="aspectFit"/>
 <view class="wrap">
   <view class="eyebrow">家庭共享空间</view>
   <view class="heading" style="margin-bottom:8rpx">

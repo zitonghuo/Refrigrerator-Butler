@@ -1,3 +1,4 @@
+<image class="page-bg-art" src="/images/bg-botanical-corner.png" mode="aspectFit"/>
 <view class="wrap">
   <view wx:if="{{error}}" class="error">{{error}}</view>
   <view wx:if="{{loading && !item}}" class="detail">正在同步…</view>
@@ -6,27 +7,40 @@
   <block wx:if="{{item}}">
     <view class="heading" style="margin:6rpx 0 18rpx">
       <view class="title food-name" style="font-size:48rpx">{{item.name}}</view>
-      <text class="badge {{item.band}}">{{item.label}}</text>
+      <view class="row" style="gap:10rpx;flex-shrink:0">
+        <text wx:if="{{item.openedAt}}" class="badge opened">已开封</text>
+        <text class="badge {{item.band}}">{{item.label}}</text>
+      </view>
     </view>
 
     <view class="panel band-card {{item.band}}">
-      <view class="heading">
-        <view>
-          <view class="muted" style="font-size:22rpx">当前剩余</view>
-          <view class="quantity" style="font-size:56rpx;line-height:1.15;margin-top:4rpx">{{item.quantity}} <text class="muted" style="font-size:26rpx">{{item.unit}}</text></view>
-        </view>
-        <button class="secondary small" hover-class="tap-hover" bindtap="addToShopping" disabled="{{busy || loading}}">＋ 加采购</button>
-      </view>
+      <view class="muted" style="font-size:22rpx">当前剩余</view>
+      <view class="quantity" style="font-size:58rpx;line-height:1.15;margin-top:6rpx">{{item.quantity}} <text class="muted" style="font-size:26rpx">{{item.unit}}</text></view>
 
-      <view class="label" style="margin-top:22rpx">快捷消耗</view>
-      <view class="pill-row" style="margin-bottom:4rpx">
+      <view class="pill-row" style="margin:26rpx 0 4rpx">
         <button wx:if="{{item.quantity > 1 && item.unit !== 'g' && item.unit !== 'mL'}}" class="pill-btn active" hover-class="tap-hover" data-mode="one" bindtap="quickAction" disabled="{{busy || loading}}">−1 {{item.unit}}</button>
-        <button wx:if="{{halfQty > 0}}" class="pill-btn" hover-class="tap-hover" data-mode="half" bindtap="quickAction" disabled="{{busy || loading}}">减半 (−{{halfQty}})</button>
+        <button wx:elif="{{halfQty > 0}}" class="pill-btn active" hover-class="tap-hover" data-mode="half" bindtap="quickAction" disabled="{{busy || loading}}">减半 (−{{halfQty}})</button>
+        <button class="pill-btn" hover-class="tap-hover" data-kind="消耗" bindtap="change" disabled="{{busy || loading}}">自定义消耗</button>
         <button class="pill-btn warn-active" hover-class="tap-hover" data-mode="all" bindtap="quickAction" disabled="{{busy || loading}}">全部用完</button>
       </view>
     </view>
 
+    <view class="group-caption">
+      <text>食材信息</text>
+      <button wx:if="{{!editing}}" class="text-button" style="font-size:23rpx" bindtap="edit" disabled="{{busy}}">编辑资料</button>
+    </view>
     <view class="inset-group">
+      <view class="inset-row">
+        <text class="muted" style="font-size:26rpx">包装状态</text>
+        <view wx:if="{{item.openedAt}}" class="row" style="gap:14rpx">
+          <text class="name num" style="font-size:25rpx;color:#B45F17">{{openedDaysText || ('开封于 ' + item.openedAt)}}</text>
+          <button class="text-button" style="font-size:22rpx;color:#6F685F" bindtap="unmarkOpened" disabled="{{busy || loading}}">取消</button>
+        </view>
+        <view wx:else class="row" style="gap:14rpx">
+          <text class="muted" style="font-size:25rpx">未开封</text>
+          <button class="mini-action" style="background:rgba(230,138,62,0.16);color:#B45F17" hover-class="tap-hover" bindtap="openMarkOpened" disabled="{{busy || loading}}">标记已开封</button>
+        </view>
+      </view>
       <view class="inset-row">
         <text class="muted" style="font-size:26rpx">存放位置</text>
         <text class="name" style="font-size:27rpx">{{item.location}}</text>
@@ -99,13 +113,12 @@
       <button class="btn-tight" bindtap="save" loading="{{busy}}" disabled="{{busy}}">{{conflictInfo ? '保留我的并覆盖保存' : '保存修改'}}</button>
     </view>
 
-    <view class="row" style="margin-top:8rpx">
-      <button class="field btn-tight" hover-class="tap-hover" data-kind="消耗" bindtap="change" disabled="{{busy || loading}}">自定义消耗</button>
-      <button class="field secondary btn-tight" hover-class="tap-hover" data-kind="丢弃" bindtap="change" disabled="{{busy || loading}}">记录丢弃</button>
-    </view>
-    <view class="row" style="margin-top:10rpx">
-      <button class="field ghost-btn btn-tight" style="background:#FFFFFF" hover-class="tap-hover" data-kind="盘点" bindtap="change" disabled="{{busy || loading}}">盘点剩余量</button>
-      <button wx:if="{{!editing}}" class="field ghost-btn btn-tight" style="background:#FFFFFF" hover-class="tap-hover" bindtap="edit" disabled="{{busy}}">修改资料</button>
+    <view class="quiet-action-bar">
+      <button class="quiet-action-item primary-text" hover-class="tap-hover" bindtap="addToShopping" disabled="{{busy || loading}}">加入采购</button>
+      <view class="quiet-divider"></view>
+      <button class="quiet-action-item" hover-class="tap-hover" data-kind="盘点" bindtap="change" disabled="{{busy || loading}}">盘点剩余</button>
+      <view class="quiet-divider"></view>
+      <button class="quiet-action-item danger-text" hover-class="tap-hover" data-kind="丢弃" bindtap="change" disabled="{{busy || loading}}">记录丢弃</button>
     </view>
 
     <view class="group-caption">操作记录（{{events.length}}）</view>
@@ -121,6 +134,47 @@
       </view>
     </view>
   </block>
+</view>
+
+<view wx:if="{{openSheet && item}}" class="sheet-mask" bindtap="closeOpenSheet">
+  <view class="sheet-card" catchtap="noop">
+    <view class="sheet-handle"></view>
+    <view class="heading">
+      <view style="min-width:0;flex:1">
+        <view class="name" style="font-size:34rpx">标记「{{item.name}}」已开封</view>
+        <view class="muted" style="margin-top:4rpx;font-size:22rpx">{{openSheet.ruleName}} · 开封后自动重算建议赏味期</view>
+      </view>
+      <button class="text-button" style="color:#6F685F" bindtap="closeOpenSheet" disabled="{{busy}}">取消</button>
+    </view>
+
+    <view class="notice" style="margin:18rpx 0 14rpx">
+      <view style="font-weight:600;color:#8A4B08;margin-bottom:4rpx">开封保鲜建议（约 {{openSheet.days}} 天）</view>
+      <view>{{openSheet.reason}}</view>
+      <view wx:if="{{openSheet.suggestMoveToChilled}}" style="margin-top:6rpx;color:#0E7C7B;font-weight:600">已默认为你切换为「冷藏」存放（原：{{openSheet.origLocation}}）。</view>
+      <view wx:elif="{{openSheet.keepOriginalEarlier}}" style="margin-top:6rpx;color:#6F685F">原到期日（{{openSheet.origExpiry}}）更早，已自动保留原到期日不延长。</view>
+    </view>
+
+    <view class="label" style="margin-top:6rpx">开封后存放位置</view>
+    <view class="pill-row">
+      <button wx:for="{{locations}}" wx:for-item="loc" wx:key="*this" class="pill-btn {{openSheet.location===loc?'active':''}}" data-location="{{loc}}" bindtap="pickOpenLocation" disabled="{{busy}}">{{loc}}</button>
+    </view>
+
+    <picker mode="date" value="{{openSheet.expiry}}" bindchange="changeOpenExpiry" disabled="{{busy}}">
+      <view class="picker">
+        <view>
+          <text style="color:#24211D;font-weight:500">开封后到期日</text>
+          <text wx:if="{{openSheet.origExpiry && openSheet.origExpiry !== openSheet.expiry}}" class="muted num" style="font-size:21rpx;margin-left:10rpx">原 {{openSheet.origExpiry}}</text>
+        </view>
+        <text class="num">{{openSheet.expiry || '选择日期'}} ›</text>
+      </view>
+    </picker>
+    <view class="date-chips" style="margin:12rpx 0 22rpx">
+      <text class="muted" style="font-size:22rpx">快捷调整：</text>
+      <button wx:for="{{openPresets}}" wx:for-item="d" wx:key="*this" class="date-chip" data-days="{{d}}" bindtap="quickOpenDays" disabled="{{busy}}">+{{d}}天</button>
+    </view>
+
+    <button style="margin:0" hover-class="tap-hover" bindtap="confirmOpen" loading="{{busy}}" disabled="{{busy}}">确认标记已开封</button>
+  </view>
 </view>
 
 <view wx:if="{{sheetKind && item}}" class="sheet-mask" bindtap="closeSheet">

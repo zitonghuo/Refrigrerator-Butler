@@ -1,39 +1,54 @@
+<image class="page-bg-art" src="/images/bg-botanical-corner.png" mode="aspectFit"/>
 <view class="wrap {{foods && foods.length ? 'has-float' : ''}}">
-  <view class="hero-actions" style="margin-top:8rpx">
-    <button class="hero-card primary" hover-class="tap-hover" data-kind="image" bindtap="capture" disabled="{{busy || loading}}">
-      <image src="/images/ico-camera-white.png" mode="aspectFit" class="hero-card-icon"/>
-      <view>
-        <text class="hero-card-title">拍照 / 选照片</text>
-        <text class="hero-card-sub">单图 · 小票 · 最多 4 MB</text>
+  <!-- Clean Focused Capture Studio (auto-collapses once photo/video/results exist) -->
+  <block wx:if="{{!local && !videoFrames.length && !foods}}">
+    <view class="capture-studio">
+      <view class="name" style="font-size:34rpx">扫拍入库</view>
+      <view class="muted" style="margin-top:6rpx;font-size:22rpx;line-height:1.5">{{cloudEnabled ? '家庭成员可查看已上传附件（保留 30 天），识别结果需核对后再入库。' : '本机临时预览，点击识别并同意后才会发送处理；退出不留原图。'}}</view>
+
+      <view class="capture-grid">
+        <button class="capture-tile primary" hover-class="tap-hover" data-kind="image" bindtap="capture" disabled="{{busy || loading}}">
+          <image src="/images/ico-camera-white.png" mode="aspectFit" class="hero-card-icon"/>
+          <view>
+            <text class="hero-card-title">拍照 / 小票</text>
+            <text class="hero-card-sub">整图 · 单品 · 购物小票</text>
+          </view>
+        </button>
+        <button class="capture-tile" hover-class="tap-hover" data-kind="video" bindtap="capture" disabled="{{busy || loading}}">
+          <image src="/images/ico-reconcile.png" mode="aspectFit" class="hero-card-icon"/>
+          <view>
+            <text class="hero-card-title">录像扫拍</text>
+            <text class="hero-card-sub">多帧去重 · 最多 30 秒</text>
+          </view>
+        </button>
       </view>
-    </button>
-    <button class="hero-card" hover-class="tap-hover" data-kind="video" bindtap="capture" disabled="{{busy || loading}}">
-      <image src="/images/ico-reconcile.png" mode="aspectFit" class="hero-card-icon"/>
-      <view>
-        <text class="hero-card-title">录像 / 选视频</text>
-        <text class="hero-card-sub">扫拍去重 · 最多 30 秒</text>
+
+      <view wx:if="{{demoMode}}" style="margin-top:24rpx;padding-top:18rpx;border-top:1rpx solid rgba(36,33,29,0.065)">
+        <view class="muted" style="font-size:21rpx;margin-bottom:10rpx;color:#0E7C7B;font-weight:600">演示模式 · 一键体验样本</view>
+        <view class="date-chips" style="margin:0">
+          <button class="date-chip" style="background:#EDF7F6;color:#0E7C7B" data-sample="photo" bindtap="demoRecognize" disabled="{{busy}}">冰箱照</button>
+          <button class="date-chip" style="background:#EDF7F6;color:#0E7C7B" data-sample="single" bindtap="demoRecognize" disabled="{{busy}}">单品</button>
+          <button class="date-chip" style="background:#EDF7F6;color:#0E7C7B" data-sample="receipt" bindtap="demoRecognize" disabled="{{busy}}">小票</button>
+          <button class="date-chip" style="background:#EDF7F6;color:#0E7C7B" data-sample="video" bindtap="demoRecognize" disabled="{{busy}}">视频</button>
+        </view>
       </view>
-    </button>
-  </view>
-
-  <button class="secondary btn-tight" style="margin-bottom:14rpx" hover-class="tap-hover" bindtap="scanBarcode" disabled="{{busy || loading}}">扫商品条形码（内置品库 + 家庭记忆）</button>
-
-  <view wx:if="{{demoMode}}" class="panel" style="padding:20rpx 24rpx;background:#EAF6F5;border:1rpx solid rgba(14,124,123,.22)">
-    <view class="heading" style="margin-bottom:8rpx">
-      <view class="name" style="font-size:26rpx;color:#0E7C7B">演示模式 · 一键示例识别</view>
-      <text class="muted" style="font-size:21rpx;color:#2B5B5A">也可自选照片/视频</text>
     </view>
-    <view class="date-chips" style="margin:6rpx 0 0">
-      <button class="date-chip" style="background:#FFFFFF;color:#0E7C7B" data-sample="photo" bindtap="demoRecognize" disabled="{{busy}}">冰箱照识别</button>
-      <button class="date-chip" style="background:#FFFFFF;color:#0E7C7B" data-sample="single" bindtap="demoRecognize" disabled="{{busy}}">单品辨认</button>
-      <button class="date-chip" style="background:#FFFFFF;color:#0E7C7B" data-sample="receipt" bindtap="demoRecognize" disabled="{{busy}}">小票识别</button>
-      <button class="date-chip" style="background:#FFFFFF;color:#0E7C7B" data-sample="video" bindtap="demoRecognize" disabled="{{busy}}">视频扫拍</button>
-      <button class="date-chip" style="background:#FFFFFF;color:#0E7C7B" bindtap="scanBarcode" disabled="{{busy}}">条码扫码</button>
-    </view>
-  </view>
 
-  <view wx:if="{{!local && !videoFrames.length && !foods}}" class="panel" style="padding:22rpx 26rpx">
-    <view class="detail" style="margin:0">{{cloudEnabled ? '家庭成员可查看已上传附件（保留 30 天）。识别结果需人工核对，不会自动判断食材是否安全。' : '当前为本机临时预览，点击识别并同意后才会发送处理；退出页面后不保留原图。'}}</view>
+    <view class="quiet-action-bar">
+      <button class="quiet-action-item" hover-class="tap-hover" bindtap="scanBarcode" disabled="{{busy || loading}}">扫条形码</button>
+      <view class="quiet-divider"></view>
+      <button class="quiet-action-item primary-text" hover-class="tap-hover" bindtap="quickVoice" disabled="{{busy || loading}}">语音快录</button>
+      <view class="quiet-divider"></view>
+      <button class="quiet-action-item" hover-class="tap-hover" bindtap="manual" disabled="{{busy || loading}}">手动填写</button>
+    </view>
+  </block>
+
+  <view wx:else class="capture-compact-bar">
+    <view class="muted" style="font-size:23rpx">{{foods && foods.length ? ('识别核对 · 共 ' + foods.length + ' 项') : '已选定待识别素材'}}</view>
+    <view class="row" style="gap:18rpx">
+      <button class="text-button" style="font-size:23rpx" bindtap="scanBarcode" disabled="{{busy || loading}}">继续扫条码</button>
+      <button class="text-button danger" style="font-size:23rpx" bindtap="clearLocal" disabled="{{busy}}">重新选择</button>
+    </view>
   </view>
 
   <view wx:if="{{error}}" class="error">{{error}}</view>
@@ -247,8 +262,6 @@
       </block>
     </block>
   </block>
-
-  <button wx:if="{{!cloudEnabled && (!foods || !foods.length)}}" class="ghost-btn btn-tight" style="background:#FFFFFF" bindtap="manual" disabled="{{busy}}">改用手动添加</button>
 
   <block wx:if="{{cloudEnabled}}">
     <view class="group-caption">{{itemId ? '这份食材的附件' : '家庭照片与视频'}}</view>

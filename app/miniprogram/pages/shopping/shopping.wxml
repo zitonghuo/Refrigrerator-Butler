@@ -1,3 +1,4 @@
+<image class="page-bg-art" src="/images/bg-botanical-corner.png" mode="aspectFit"/>
 <view class="wrap">
   <view class="eyebrow">家庭共享清单</view>
   <view class="title">采购清单</view>

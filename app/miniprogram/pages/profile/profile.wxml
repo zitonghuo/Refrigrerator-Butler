@@ -1,3 +1,4 @@
+<image class="page-bg-art" src="/images/bg-botanical-corner.png" mode="aspectFit"/>
 <view class="wrap">
   <view class="eyebrow">{{home ? home.name : '尚未加入家庭'}}</view>
   <view class="title">我的</view>

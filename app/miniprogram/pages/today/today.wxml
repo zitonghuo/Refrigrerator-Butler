@@ -1,12 +1,14 @@
+<image class="page-bg-art" src="/images/bg-botanical-corner.png" mode="aspectFit"/>
 <view class="wrap">
   <view class="eyebrow">先看日期，再安排一餐</view>
   <view class="title">今日待办</view>
   <view wx:if="{{error}}" class="error">{{error}}<button class="secondary btn-tight" bindtap="refresh">重试</button></view>
   <view wx:if="{{loading && !groups.length}}" class="detail">正在整理待办…</view>
 
-  <view class="row" style="margin:18rpx 0 10rpx">
-    <button class="secondary field btn-tight" hover-class="tap-hover" bindtap="recipes">看看做什么菜</button>
-    <button class="ghost-btn field btn-tight" style="background:#FFFFFF" hover-class="tap-hover" bindtap="reminders">微信到期提醒</button>
+  <view class="quiet-action-bar" style="margin:18rpx 0 12rpx">
+    <button class="quiet-action-item primary-text" hover-class="tap-hover" bindtap="recipes">看看做什么菜</button>
+    <view class="quiet-divider"></view>
+    <button class="quiet-action-item" hover-class="tap-hover" bindtap="reminders">微信到期提醒</button>
   </view>
 
   <block wx:for="{{groups}}" wx:key="key">
@@ -19,7 +21,10 @@
         <view wx:for="{{item.items}}" wx:for-item="food" wx:key="id" class="inset-row with-bar" hover-class="tap-hover" data-id="{{food.id}}" bindtap="detail">
           <view class="vbar {{food.band}}"></view>
           <view class="item-main">
-            <view class="name food-name">{{food.name}}</view>
+            <view class="row" style="justify-content:flex-start;gap:10rpx">
+              <view class="name food-name">{{food.name}}</view>
+              <text wx:if="{{food.openedAt}}" class="opened-tag" style="margin:0;flex-shrink:0">已开封</text>
+            </view>
             <view class="muted num" style="margin-top:4rpx;font-size:22rpx">{{food.location}} · {{food.quantity}} {{food.unit}} · {{food.expiry}}</view>
           </view>
           <view class="row-right" style="gap:10rpx">

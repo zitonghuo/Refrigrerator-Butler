@@ -1,16 +1,31 @@
+<image class="page-bg-art" src="/images/bg-botanical-corner.png" mode="aspectFit"/>
 <view class="wrap">
   <view class="eyebrow">用已有食材，少买一点</view>
-  <view class="heading" style="margin-bottom:8rpx">
+  <view class="heading" style="margin-bottom:14rpx">
     <view class="title">做什么菜</view>
-    <picker range="{{options}}" value="{{servings-1}}" bindchange="servings" disabled="{{loading || busy}}">
-      <view class="chip" style="background:#FFFFFF;color:#0E7C7B;font-weight:600">{{servings}} 人份 ⌄</view>
-    </picker>
+    <view class="row" style="gap:10rpx">
+      <picker range="{{options}}" value="{{servings-1}}" bindchange="servings" disabled="{{loading || busy}}">
+        <view class="header-pill num">{{servings}} 人份 ⌄</view>
+      </picker>
+      <button class="header-pill {{excludeOpen || excludeTags.length ? 'active' : ''}}" bindtap="toggleExcludePanel" disabled="{{loading || busy}}">忌口{{excludeTags.length ? (' ' + excludeTags.length) : ''}}</button>
+    </view>
   </view>
 
-  <view class="panel" style="padding:22rpx 26rpx">
+  <view wx:if="{{!excludeOpen && excludeText}}" class="capture-compact-bar" style="margin:0 0 18rpx;padding:12rpx 20rpx">
+    <text class="muted" style="font-size:22rpx;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">已排除：{{excludeText}}</text>
+    <view class="row" style="gap:16rpx">
+      <button class="text-button" style="font-size:22rpx" bindtap="toggleExcludePanel" disabled="{{loading || busy}}">调整</button>
+      <button class="text-button danger" style="font-size:22rpx" bindtap="clearExclude" disabled="{{loading || busy}}">清空</button>
+    </view>
+  </view>
+
+  <view wx:if="{{excludeOpen}}" class="panel" style="padding:22rpx 24rpx;margin-top:0">
     <view class="heading" style="margin-bottom:10rpx">
       <view class="muted" style="font-size:23rpx;font-weight:500">排除忌口（自动记住，最多 10 项）</view>
-      <button wx:if="{{excludeTags.length || excludeInput}}" class="text-button" style="font-size:22rpx" bindtap="clearExclude" disabled="{{loading || busy}}">清空</button>
+      <view class="row" style="gap:16rpx">
+        <button wx:if="{{excludeTags.length || excludeInput}}" class="text-button danger" style="font-size:22rpx" bindtap="clearExclude" disabled="{{loading || busy}}">清空</button>
+        <button class="text-button" style="font-size:22rpx" bindtap="toggleExcludePanel">收起</button>
+      </view>
     </view>
     <view class="row" style="gap:12rpx">
       <input style="margin:0;flex:1;height:74rpx" confirm-type="search" value="{{excludeInput}}" bindinput="inputExclude" bindconfirm="applyExclude" placeholder="空格或逗号分隔，如：香菜 花生" maxlength="100" disabled="{{loading || busy}}"/>
@@ -19,7 +34,6 @@
     <view class="date-chips" style="margin-top:14rpx">
       <button wx:for="{{presets}}" wx:key="name" class="chip {{item.active?'active':''}}" style="height:48rpx;line-height:48rpx;font-size:21rpx;padding:0 18rpx" data-name="{{item.name}}" bindtap="toggleExcludePreset" disabled="{{loading || busy}}">{{item.name}}</button>
     </view>
-    <view wx:if="{{excludeText}}" class="muted" style="font-size:21rpx;margin-top:10rpx">已排除：{{excludeText}}</view>
   </view>
 
   <view wx:if="{{spotlight && !loading}}" class="recipe-spotlight {{spotlight.spotlightTone}}">
@@ -49,11 +63,11 @@
     </view>
   </view>
 
-  <view class="seg-track">
-    <button class="{{tab==='ready'?'active':''}}" data-tab="ready" bindtap="switchTab">可做 {{stats.ready}}</button>
-    <button class="{{tab==='almost'?'active':''}}" data-tab="almost" bindtap="switchTab">差1样 {{stats.almost}}</button>
-    <button class="{{tab==='inspiration'?'active':''}}" data-tab="inspiration" bindtap="switchTab">灵感 {{stats.inspiration}}</button>
-    <button class="{{tab==='all'?'active':''}}" data-tab="all" bindtap="switchTab">全部 {{stats.total}}</button>
+  <view class="zone-tabs" style="margin:18rpx 0 16rpx">
+    <button class="zone-tab num {{tab==='ready'?'active':''}}" data-tab="ready" bindtap="switchTab">可做 {{stats.ready}}</button>
+    <button class="zone-tab num {{tab==='almost'?'active':''}}" data-tab="almost" bindtap="switchTab">差1样 {{stats.almost}}</button>
+    <button class="zone-tab num {{tab==='inspiration'?'active':''}}" data-tab="inspiration" bindtap="switchTab">灵感 {{stats.inspiration}}</button>
+    <button class="zone-tab num {{tab==='all'?'active':''}}" data-tab="all" bindtap="switchTab">全部 {{stats.total}}</button>
   </view>
 
   <view wx:if="{{error}}" class="error">{{error}}<button class="secondary btn-tight" bindtap="refresh">重试</button></view>

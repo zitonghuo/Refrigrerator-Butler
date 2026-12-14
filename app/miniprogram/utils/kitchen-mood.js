@@ -56,6 +56,7 @@ function getKitchenGreeting(nowMs = Date.now(), stats = {}) {
   const total = Number(stats.total) || 0;
   const expired = Number(stats.expired) || 0;
   const urgent = Number(stats.urgent) || 0;
+  const opened = Number(stats.opened) || 0;
 
   let tip = idleTip;
   if (total === 0) {
@@ -65,7 +66,9 @@ function getKitchenGreeting(nowMs = Date.now(), stats = {}) {
   } else if (expired > 0) {
     tip = '有 ' + expired + ' 项已过参考日期，记得打开冰箱检查一下状态。';
   } else if (urgent > 0) {
-    tip = '有 ' + urgent + ' 项 3 天内到期，' + mealLabel + '顺手安排掉刚好不浪费。';
+    tip = '有 ' + urgent + ' 项 3 天内到期' + (opened > 0 ? '（含 ' + opened + ' 项已开封）' : '') + '，' + mealLabel + '顺手安排掉刚好不浪费。';
+  } else if (opened > 0) {
+    tip = '有 ' + opened + ' 项已开封食材，记得优先吃完保持最佳赏味期。';
   }
 
   return { period, mealLabel, tip };

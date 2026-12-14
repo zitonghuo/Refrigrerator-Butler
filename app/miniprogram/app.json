@@ -20,9 +20,9 @@
   ],
   "window": {
     "navigationBarTitleText": "小满冰箱",
-    "navigationBarBackgroundColor": "#F7F5F0",
+    "navigationBarBackgroundColor": "#F3EDE2",
     "navigationBarTextStyle": "black",
-    "backgroundColor": "#F7F5F0",
+    "backgroundColor": "#F3EDE2",
     "backgroundTextStyle": "dark"
   },
   "tabBar": {

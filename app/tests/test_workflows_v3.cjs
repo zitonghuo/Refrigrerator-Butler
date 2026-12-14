@@ -7,12 +7,14 @@ const vm = require('node:vm');
 
 const foodUnits = require('../miniprogram/utils/food-units');
 const kitchenMood = require('../miniprogram/utils/kitchen-mood');
+const quickParse = require('../miniprogram/utils/quick-parse');
 const { matchRecipes } = require('../cloudfunctions/fridgeApi/insights');
 const recipesData = require('../cloudfunctions/fridgeApi/recipes.json');
 
 function createHarness() {
   const storage = new Map();
   const toasts = [];
+  const navigations = [];
   const app = { globalData: { session: null, sessionAt: 0, lastUndo: null } };
   let actionSheetTapIndex = 0;
   let scanCodeResult = { result: '6907992512570' };
@@ -26,7 +28,7 @@ function createHarness() {
     removeStorageSync: k => storage.delete(k),
     reLaunch: () => {},
     switchTab: () => {},
-    navigateTo: () => {},
+    navigateTo: opts => navigations.push(opts),
     stopPullDownRefresh: () => {},
     showToast: opts => toasts.push(opts),
     showModal: opts => { if (opts && typeof opts.success === 'function') opts.success({ confirm: true }); },
@@ -73,6 +75,7 @@ function createHarness() {
         if (id.includes('utils/api')) return apiMod.exports;
         if (id.includes('utils/food-units')) return foodUnits;
         if (id.includes('utils/kitchen-mood')) return kitchenMood;
+        if (id.includes('utils/quick-parse')) return quickParse;
         if (id.includes('utils/barcodes')) return barcodesMod.exports;
         if (id.endsWith('config')) return cfg;
         return {};
@@ -93,6 +96,7 @@ function createHarness() {
     api: apiMod.exports,
     barcodes: barcodesMod.exports,
     storage,
+    navigations,
     toasts,
     loadPage,
     setActionSheetIndex: idx => { actionSheetTapIndex = idx; },
@@ -423,4 +427,289 @@ test('reminders cloud timer trigger config and demo subscribe -> simulate trigge
   assert.equal(page.data.pending, false);
   assert.match(page.data.lastText, /已取消/);
 });
+
+test('opened-package shelf-life rules, cloud 3-way merge, and detail/home/today opened workflow', async () => {
+  const { createService, POLICY } = require('../cloudfunctions/fridgeApi/service');
+  const nowMs = Date.parse('2026-12-14T04:00:00Z'); // 2026-12-14 12:00 Beijing
+
+  // 1. Rules: pantry milk & oyster sauce shorten expiry and suggest moving to 冷藏
+  const milkSug = foodUnits.openedShelfSuggestion('伊利纯牛奶250mL', '常温', '2027-06-01', nowMs);
+  assert.equal(milkSug.days, 3);
+  assert.equal(milkSug.targetLocation, '冷藏');
+  assert.equal(milkSug.suggestMoveToChilled, true);
+  assert.equal(milkSug.suggestedExpiry, '2026-12-17');
+  assert.equal(milkSug.shortened, true);
+
+  const oysterSug = foodUnits.openedShelfSuggestion('海天上等蚝油520g', '常温', '2027-10-01', nowMs);
+  assert.equal(oysterSug.days, 30);
+  assert.equal(oysterSug.targetLocation, '冷藏');
+  assert.equal(oysterSug.suggestMoveToChilled, true);
+
+  // Never extends past an already-earlier expiry date
+  const tightSug = foodUnits.openedShelfSuggestion('鲜牛奶', '冷藏', '2026-12-15', nowMs);
+  assert.equal(tightSug.keepOriginalEarlier, true);
+  assert.equal(tightSug.suggestedExpiry, '2026-12-15');
+  assert.equal(tightSug.shortened, false);
+
+  // Frozen dumplings keep 冷冻 and tighten to 14 days
+  const frozenSug = foodUnits.openedShelfSuggestion('三全水饺500g', '冷冻', '2027-05-01', nowMs);
+  assert.equal(frozenSug.days, 14);
+  assert.equal(frozenSug.targetLocation, '冷冻');
+  assert.equal(frozenSug.suggestMoveToChilled, false);
+
+  assert.equal(foodUnits.formatOpenedDays('2026-12-14', nowMs), '今天开封');
+  assert.equal(foodUnits.formatOpenedDays('2026-12-13', nowMs), '昨天开封');
+  assert.equal(foodUnits.formatOpenedDays('2026-12-11', nowMs), '已开封 3 天');
+
+  // 2. Cloud service: openedAt validation, todoList passthrough, and disjoint 3-way merge
+  const docs = new Map();
+  const memStore = {
+    transaction: async fn => fn({
+      get: async (c, id) => { const v = docs.get(c + '/' + id); return v ? structuredClone(v) : null; },
+      put: async (c, id, val) => { docs.set(c + '/' + id, structuredClone(val)); },
+      remove: async (c, id) => { docs.delete(c + '/' + id); },
+    }),
+  };
+  let seq = 0;
+  const svc = createService(memStore, { clock: () => nowMs, logger: false });
+  const call = (who, action, data = {}) => svc({ action, data, key: nowMs + '-' + (++seq) }, { appid: 'app', openid: who });
+  await call('u1', 'login', { policyVersion: POLICY });
+  await call('u1', 'home.create', { name: '小满家' });
+  const added = await call('u1', 'item.add', {
+    items: [{ name: '纯牛奶', quantity: 1, unit: '盒', location: '常温', expiry: '2027-03-01', source: 'label' }],
+  });
+  const itemId = added.data.ids[0];
+
+  // Invalid openedAt date rejected
+  const badRes = await call('u1', 'item.update', {
+    id: itemId, version: 1, name: '纯牛奶', unit: '盒', location: '冷藏', expiry: '2026-12-17', source: 'estimate', openedAt: '2026-99-99',
+  });
+  assert.equal(badRes.ok, false);
+  assert.equal(badRes.error.code, 'INVALID');
+
+  // Member 1 renames item (v1 -> v2), while Member 2 concurrently marks openedAt based on v1 -> 3-way auto-merge!
+  const r1 = await call('u1', 'item.update', {
+    id: itemId, version: 1, name: '纯牛奶(大盒)', unit: '盒', location: '常温', expiry: '2027-03-01', source: 'label',
+  });
+  assert.equal(r1.ok, true);
+  const r2 = await call('u1', 'item.update', {
+    id: itemId,
+    version: 1,
+    base: { name: '纯牛奶', unit: '盒', location: '常温', expiry: '2027-03-01', source: 'label', openedAt: '' },
+    name: '纯牛奶', unit: '盒', location: '冷藏', expiry: '2026-12-16', source: 'estimate', openedAt: '2026-12-14',
+  });
+  assert.equal(r2.ok, true);
+  assert.equal(r2.data.merged, true);
+
+  const got = await call('u1', 'item.get', { id: itemId });
+  assert.equal(got.data.item.name, '纯牛奶(大盒)');
+  assert.equal(got.data.item.location, '冷藏');
+  assert.equal(got.data.item.expiry, '2026-12-16');
+  assert.equal(got.data.item.openedAt, '2026-12-14');
+
+  const todos = await call('u1', 'todo.list');
+  assert.equal(todos.data.soon.find(i => i.id === itemId).openedAt, '2026-12-14');
+
+  // Clearing openedAt removes the field cleanly
+  const r3 = await call('u1', 'item.update', {
+    id: itemId, version: got.data.item.version, name: '纯牛奶(大盒)', unit: '盒', location: '冷藏', expiry: '2026-12-16', source: 'estimate', openedAt: '',
+  });
+  assert.equal(r3.ok, true);
+  assert.equal((await call('u1', 'item.get', { id: itemId })).data.item.openedAt, undefined);
+
+  // 3. End-to-end detail & home pages in demo mode
+  const h = createHarness();
+  h.api.enterDemo();
+
+  const homePage = h.loadPage('pages/home/home.js');
+  await homePage.refresh({ force: true });
+  const seedMilk = homePage.data.items.find(i => i.id === 'd-milk');
+  assert.ok(seedMilk && seedMilk.openedAt);
+
+  // Add an unopened pantry oyster sauce, open detail, mark opened -> moves to 冷藏 & shortens expiry, then unmark
+  const addRes = await h.api.write('item.add', {
+    items: [{ name: '海天上等蚝油520g', quantity: 1, unit: '瓶', location: '常温', expiry: foodUnits.addDaysIso(240), source: 'label' }],
+  });
+  const sauceId = addRes.ids[0];
+  const detailPage = h.loadPage('pages/detail/detail.js');
+  detailPage.onLoad({ id: sauceId });
+  await detailPage.refresh();
+  assert.equal(Boolean(detailPage.data.item.openedAt), false);
+
+  detailPage.openMarkOpened();
+  assert.ok(detailPage.data.openSheet);
+  assert.equal(detailPage.data.openSheet.suggestMoveToChilled, true);
+  assert.equal(detailPage.data.openSheet.location, '冷藏');
+  assert.equal(detailPage.data.openSheet.days, 30);
+
+  await detailPage.confirmOpen();
+  assert.equal(detailPage.data.openSheet, null);
+  assert.ok(detailPage.data.item.openedAt);
+  assert.equal(detailPage.data.item.location, '冷藏');
+  assert.equal(detailPage.data.openedDaysText, '今天开封');
+
+  detailPage.unmarkOpened();
+  await new Promise(r => setImmediate(r));
+  await new Promise(r => setImmediate(r));
+  assert.equal(Boolean(detailPage.data.item.openedAt), false);
+});
+
+test('quick-parse.js accurately parses Chinese spoken groceries, run-on streams, protected names, dates, opened states, and rejects chatter', () => {
+  const quickParse = require('../miniprogram/utils/quick-parse');
+  const nowMs = Date.parse('2026-12-14T12:00:00+08:00');
+
+  // 1. Zero-punctuation run-on stream with protected name + colloquial measures
+  const r1 = quickParse.parseSpokenGroceries('买了两个西红柿三个土豆半斤五花肉一打鸡蛋两袋速冻水饺放冷冻', { nowMs });
+  assert.deepEqual(r1.items.map(i => [i.name, i.quantity, i.unit, i.location]), [
+    ['西红柿', 2, '个', '冷藏'],
+    ['土豆', 3, '个', '常温'],
+    ['五花肉', 0.5, '斤', '冷冻'],
+    ['鸡蛋', 12, '个', '冷藏'],
+    ['速冻水饺', 2, '袋', '冷冻'],
+  ]);
+
+  // 2. Inline spec + run-on + container count
+  const r2 = quickParse.parseSpokenGroceries('一瓶海天金标生抽500mL放常温两盒鲜牛奶', { nowMs });
+  assert.deepEqual(r2.items.map(i => [i.name, i.quantity, i.unit, i.location]), [
+    ['海天金标生抽500mL', 1, '瓶', '常温'],
+    ['鲜牛奶', 2, '盒', '冷藏'],
+  ]);
+
+  // 3. Protected number-bearing foods, brands, 和牛 guard, 有机 guard, leading decimal safety
+  const r3 = quickParse.parseSpokenGroceries(
+    '1.5kg苹果，一罐六个核桃放常温，半斤四季豆，三两八爪鱼，两袋三只松鼠坚果，两盒和牛牛肉卷放冷冻，一袋有机西蓝花',
+    { nowMs }
+  );
+  assert.deepEqual(r3.items.map(i => [i.name, i.quantity, i.unit, i.location]), [
+    ['苹果', 1.5, 'kg', '冷藏'],
+    ['六个核桃', 1, '罐', '常温'],
+    ['四季豆', 0.5, '斤', '冷藏'],
+    ['八爪鱼', 150, 'g', '冷冻'],
+    ['三只松鼠坚果', 2, '袋', '常温'],
+    ['和牛牛肉卷', 2, '盒', '冷冻'],
+    ['有机西蓝花', 1, '袋', '冷藏'],
+  ]);
+
+  // 4. Comma-separated trailing modifiers, batch location, pre-name expiry, half-month, opened state
+  const r4 = quickParse.parseSpokenGroceries(
+    '半盒纯牛奶，刚开封的，一罐果酱半个月后到期，下个月5号到期的一盒奶酪，两盒酸奶1月8号到期',
+    { nowMs }
+  );
+  assert.deepEqual(r4.items.map(i => [i.name, i.quantity, i.unit, i.location, i.expiry, Boolean(i.openedAt)]), [
+    ['纯牛奶', 0.5, '盒', '冷藏', '2026-12-17', true],
+    ['果酱', 1, '罐', '冷藏', '2026-12-29', false],
+    ['奶酪', 1, '盒', '冷藏', '2027-01-05', false],
+    ['酸奶', 2, '盒', '冷藏', '2027-01-08', false],
+  ]);
+
+  const r5 = quickParse.parseSpokenGroceries('两袋水饺，一斤牛肉卷，半斤虾仁，全放冷冻', { nowMs });
+  assert.deepEqual(r5.items.map(i => [i.name, i.location]), [
+    ['水饺', '冷冻'],
+    ['牛肉卷', '冷冻'],
+    ['虾仁', '冷冻'],
+  ]);
+
+  // 5. Non-food chatter & questions yield 0 false positives
+  for (const noise of ['你好', '今天天气真好啊', '帮我看看冰箱里有什么菜', '嗯呃算了清空吧不用了', '今天晚上做什么菜比较好呢，帮我想想']) {
+    const res = quickParse.parseSpokenGroceries(noise, { nowMs });
+    assert.equal(res.items.length, 0, `expected 0 items for chatter: ${noise}`);
+  }
+});
+
+test('voice quick-add flow: media -> add?voice=1 auto-opens, previews, fills rows with openedAt, and saves cleanly', async () => {
+  const h = createHarness();
+  h.api.enterDemo();
+
+  // media quickVoice() routes to /pages/add/add?voice=1
+  const mediaPage = h.loadPage('pages/media/media.js');
+  mediaPage.quickVoice();
+  assert.equal(h.navigations[h.navigations.length - 1].url, '/pages/add/add?voice=1');
+
+  // add page auto-opens voice panel on ?voice=1
+  const addPage = h.loadPage('pages/add/add.js');
+  addPage.onLoad({ voice: '1' });
+  await addPage.onShow();
+  assert.equal(addPage.data.voiceOpen, true);
+  assert.equal(addPage.data.voiceFocus, true);
+
+  // Tap spoken sample #2 ("开封 + 到期日") -> live preview populates 3 items
+  addPage.useVoiceSample({ currentTarget: { dataset: { index: 2 } } });
+  assert.equal(addPage.data.voicePreview.length, 3);
+  assert.equal(addPage.data.voicePreview[0].name, '纯牛奶');
+  assert.equal(addPage.data.voicePreview[0].quantity, 0.5);
+  assert.equal(addPage.data.voicePreview[0].unit, '盒');
+  assert.equal(addPage.data.voicePreview[0].location, '冷藏');
+  assert.ok(addPage.data.voicePreview[0].openedAt);
+
+  // Apply voice text -> replaces initial blank row with 3 ready rows & closes panel
+  addPage.applyVoiceText();
+  assert.equal(addPage.data.voiceOpen, false);
+  assert.equal(addPage.data.rows.length, 3);
+  assert.equal(addPage.data.rowSummary.missing, 0);
+  assert.ok(addPage.data.rows[0].openedAt);
+
+  // Verify draft preserves openedAt without internal _ui
+  const draft = h.storage.get('add-draft-v2');
+  assert.ok(draft && draft.rows.length === 3);
+  assert.ok(draft.rows[0].openedAt);
+  assert.equal(draft.rows[0]._ui, undefined);
+
+  // Save to inventory and verify openedAt persisted on 纯牛奶
+  await addPage.save();
+  const snap = await h.api.call('snapshot', {});
+  const addedMilk = snap.items.find(i => i.name === '纯牛奶' && i.quantity === 0.5);
+  const addedSalmon = snap.items.find(i => i.name === '三文鱼' && i.quantity === 2);
+  assert.ok(addedMilk, 'voice-added opened milk should exist in inventory');
+  assert.ok(addedMilk.openedAt, 'openedAt should persist through add.save()');
+  assert.equal(addedMilk.location, '冷藏');
+  assert.ok(addedSalmon, 'voice-added salmon should exist in inventory');
+  assert.ok(addedSalmon.expiry, 'relative expiry should persist through add.save()');
+});
+
+test('decluttered UI flows: home add/tools sheets, add mode switcher + ?scan=1, and recipes collapsible exclude', async () => {
+  const h = createHarness();
+  h.api.enterDemo();
+
+  // 1. Home unified Add Sheet & More Tools Sheet
+  const home = h.loadPage('pages/home/home.js');
+  await home.refresh({ force: true });
+  home.openAddSheet();
+  assert.equal(home.data.addSheetOpen, true);
+  assert.equal(home.data.toolsSheetOpen, false);
+  home.pickAddMode({ currentTarget: { dataset: { mode: 'voice' } } });
+  assert.equal(home.data.addSheetOpen, false);
+  assert.equal(h.navigations.at(-1).url, '/pages/add/add?voice=1');
+
+  home.openAddSheet();
+  home.pickAddMode({ currentTarget: { dataset: { mode: 'barcode' } } });
+  assert.equal(h.navigations.at(-1).url, '/pages/add/add?scan=1');
+
+  home.openToolsSheet();
+  assert.equal(home.data.toolsSheetOpen, true);
+  home.pickTool({ currentTarget: { dataset: { tool: 'reconcile' } } });
+  assert.equal(home.data.toolsSheetOpen, false);
+  assert.equal(h.navigations.at(-1).url, '/pages/reconcile/reconcile');
+
+  // 2. Add page 2-mode switcher & ?scan=1 auto-scan
+  const addPage = h.loadPage('pages/add/add.js');
+  addPage.onLoad({ scan: '1' });
+  await addPage.onShow();
+  assert.equal(addPage.data.rows.some(r => r.barcode), true, '?scan=1 should trigger barcode lookup after auth loads');
+
+  addPage.switchAddMode({ currentTarget: { dataset: { mode: 'voice' } } });
+  assert.equal(addPage.data.voiceOpen, true);
+  addPage.switchAddMode({ currentTarget: { dataset: { mode: 'manual' } } });
+  assert.equal(addPage.data.voiceOpen, false);
+
+  // 3. Recipes collapsible exclude panel starts closed and toggles smoothly
+  const recipes = h.loadPage('pages/recipes/recipes.js');
+  await recipes.onShow();
+  assert.equal(recipes.data.excludeOpen, false);
+  recipes.toggleExcludePanel();
+  assert.equal(recipes.data.excludeOpen, true);
+  recipes.toggleExcludePanel();
+  assert.equal(recipes.data.excludeOpen, false);
+});
+
+
 

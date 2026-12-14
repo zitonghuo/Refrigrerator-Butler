@@ -1,3 +1,4 @@
+<image class="page-bg-art" src="/images/bg-botanical-corner.png" mode="aspectFit"/>
 <view class="wrap">
   <view class="brand-hero">
     <image src="/images/brand-fridge.png" mode="aspectFit" class="brand-logo"/>

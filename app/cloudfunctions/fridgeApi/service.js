@@ -14,7 +14,7 @@ class Fault extends Error {
   }
 }
 const check = (ok, code, message) => { if (!ok) throw new Fault(code, message); };
-const EDITABLE_FIELDS = ['name', 'unit', 'location', 'expiry', 'source'];
+const EDITABLE_FIELDS = ['name', 'unit', 'location', 'expiry', 'source', 'openedAt'];
 function lastItemEvent(home, id) {
   const ev = (home && Array.isArray(home.events) ? home.events : []).find(e => e && e.itemId === id);
   if (!ev) return null;
@@ -37,6 +37,7 @@ function itemSnapshot(item, now) {
     source: item.source,
     ...(item.estimateBasis ? { estimateBasis: item.estimateBasis } : {}),
     ...(item.aliasOf ? { aliasOf: item.aliasOf } : {}),
+    ...(item.openedAt ? { openedAt: item.openedAt } : {}),
     version: item.version,
     band: band(item.expiry, now)
   };
@@ -72,7 +73,9 @@ function fields(data) {
   check(data && typeof data === 'object', 'INVALID', '食材格式不正确');
   check(['冷藏', '冷冻', '常温'].includes(data.location), 'INVALID', '请选择存放位置');
   check(['manual', 'label', 'estimate'].includes(data.source), 'INVALID', '日期来源不正确');
-  return { name: text(data.name), unit: text(data.unit, 12), location: data.location, expiry: date(data.expiry), source: data.source };
+  const out = { name: text(data.name), unit: text(data.unit, 12), location: data.location, expiry: date(data.expiry), source: data.source };
+  if (data.openedAt !== undefined) out.openedAt = date(data.openedAt);
+  return out;
 }
 const publicUser = user => ({ id: user.id, name: user.name, homeId: user.homeId, policyVersion: user.policyVersion });const publicHome = (home, uid) => ({ id: home.id, name: home.name, ownerId: home.ownerId, members: home.members, isOwner: home.ownerId === uid, invite: home.ownerId === uid ? home.invite : '', inviteExpires: home.ownerId === uid ? home.inviteExpires : 0 });
 const beijingDay = now => new Date(now + 8 * 3600000).toISOString().slice(0, 10);
@@ -321,6 +324,7 @@ exports.createService = (store, options = {}) => {
             const ids = [];
             for (const input of data.items) {
               const base = fields(input);
+              if (!base.openedAt) delete base.openedAt;
               const resolved = input.preserveName === true
                 ? { name: base.name, aliasOf: '' }
                 : resolveAlias(home, base.name);
@@ -357,18 +361,25 @@ exports.createService = (store, options = {}) => {
               if (action === 'item.update' && Number.isInteger(data.version) && data.base && typeof data.base === 'object' && !Array.isArray(data.base)) {
                 const incoming = fields(data);
                 const base = fields(data.base);
+                const normVal = (obj, key) => (key === 'openedAt' ? (obj[key] || '') : obj[key]);
                 const changedFields = [];
                 const conflictFields = [];
                 for (const key of EDITABLE_FIELDS) {
-                  if (incoming[key] === base[key]) continue;
-                  if (item[key] !== base[key] && item[key] !== incoming[key]) conflictFields.push(key);
+                  if (key === 'openedAt' && incoming.openedAt === undefined && base.openedAt === undefined) continue;
+                  const incV = normVal(incoming, key);
+                  const baseV = normVal(base, key);
+                  const curV = normVal(item, key);
+                  if (incV === baseV) continue;
+                  if (curV !== baseV && curV !== incV) conflictFields.push(key);
                   else changedFields.push(key);
                 }
                 if (conflictFields.length === 0) {
                   const applied = [];
                   for (const key of changedFields) {
-                    if (item[key] !== incoming[key]) {
-                      item[key] = incoming[key];
+                    const incV = normVal(incoming, key);
+                    if (normVal(item, key) !== incV) {
+                      if (key === 'openedAt' && !incV) delete item.openedAt;
+                      else item[key] = incV;
                       applied.push(key);
                     }
                   }
@@ -392,7 +403,7 @@ exports.createService = (store, options = {}) => {
                 ...(ev ? { lastEvent: ev } : {})
               });
             }
-            if (action === 'item.update') { Object.assign(item, fields(data)); applyEstimate(item, now); record(item, '修改资料', 0); }
+            if (action === 'item.update') { Object.assign(item, fields(data)); if (!item.openedAt) delete item.openedAt; applyEstimate(item, now); record(item, '修改资料', 0); }
             else {
               check(['消耗', '丢弃', '盘点'].includes(data.kind), 'INVALID', '操作不正确');
               const n = quantity(data.quantity, data.kind === '盘点');

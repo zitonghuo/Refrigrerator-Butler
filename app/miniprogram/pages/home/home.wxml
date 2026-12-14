@@ -21,137 +21,93 @@
     <button class="text-button" bindtap="forceRefresh" disabled="{{loading || busy}}">重试</button>
   </view>
 
+  <!-- Layer 1: Calm Kitchen Hero Card -->
   <view class="kitchen-hero">
-    <view class="heading" style="align-items:flex-start">
-      <view style="min-width:0;flex:1">
-        <view class="kitchen-greeting-row">
-          <text class="kitchen-period">{{kitchen.period}}</text>
-          <text class="kitchen-fresh-pill {{kitchen.tone}} num">{{kitchen.label}}</text>
-        </view>
-        <view class="kitchen-title">{{home.name || '我的冰箱'}}</view>
-        <view class="kitchen-tip">{{kitchen.tip}}</view>
+    <image class="hero-bg-art" src="/images/bg-botanical-corner.png" mode="aspectFill"/>
+    <view class="hero-content">
+      <view class="kitchen-greeting-row">
+        <text class="kitchen-period">{{kitchen.period}}</text>
+        <text class="kitchen-fresh-pill {{kitchen.tone}} num">{{kitchen.label}}</text>
       </view>
-      <button class="icon-circle-btn" hover-class="tap-hover" bindtap="add" aria-label="手动添加">＋</button>
-    </view>
+      <view class="kitchen-title">{{home.name || '我的冰箱'}}</view>
+      <view class="kitchen-tip">{{kitchen.tip}}</view>
 
-    <view wx:if="{{kitchen.total > 0}}" class="zone-meter-wrap">
-      <view class="zone-meter">
-        <view wx:if="{{kitchen.chilledPct}}" class="zone-seg chilled" style="width:{{kitchen.chilledPct}}%"></view>
-        <view wx:if="{{kitchen.frozenPct}}" class="zone-seg frozen" style="width:{{kitchen.frozenPct}}%"></view>
-        <view wx:if="{{kitchen.pantryPct}}" class="zone-seg pantry" style="width:{{kitchen.pantryPct}}%"></view>
+      <view wx:if="{{urgent > 0 || expired > 0}}" class="hero-alert-row">
+        <view wx:if="{{urgent > 0}}" class="hero-alert-pill warn num {{urgentOnly?'active':''}}" hover-class="tap-hover" bindtap="tapUrgent">3 天内到期 {{urgent}}</view>
+        <view wx:if="{{expired > 0}}" class="hero-alert-pill danger num {{expiredOnly?'active':''}}" hover-class="tap-hover" bindtap="tapExpired">已过期 {{expired}}</view>
       </view>
-      <view class="zone-legend">
-        <view class="zone-legend-item {{filter==='冷藏'?'active':''}}" hover-class="tap-hover" data-name="冷藏" bindtap="pickZone">
-          <view class="zone-dot chilled"></view>
-          <text class="num">冷藏 {{kitchen.chilled}}</text>
-        </view>
-        <view class="zone-legend-item {{filter==='冷冻'?'active':''}}" hover-class="tap-hover" data-name="冷冻" bindtap="pickZone">
-          <view class="zone-dot frozen"></view>
-          <text class="num">冷冻 {{kitchen.frozen}}</text>
-        </view>
-        <view class="zone-legend-item {{filter==='常温'?'active':''}}" hover-class="tap-hover" data-name="常温" bindtap="pickZone">
-          <view class="zone-dot pantry"></view>
-          <text class="num">常温 {{kitchen.pantry}}</text>
-        </view>
-      </view>
-    </view>
 
-    <view wx:if="{{kitchenFeed}}" class="kitchen-feed" hover-class="tap-hover" bindtap="history">
-      <view class="feed-avatar {{kitchenFeed.avatarTone}}">{{kitchenFeed.initial}}</view>
-      <view class="feed-text">
-        <text class="feed-actor">{{kitchenFeed.actor}}</text>
-        <text> {{kitchenFeed.actionText}}</text>
-        <text wx:if="{{kitchenFeed.timeText}}" class="muted"> · {{kitchenFeed.timeText}}</text>
+      <view wx:if="{{kitchen.total > 0}}" class="zone-meter-wrap">
+        <view class="zone-meter">
+          <view wx:if="{{kitchen.chilledPct}}" class="zone-seg chilled" style="width:{{kitchen.chilledPct}}%"></view>
+          <view wx:if="{{kitchen.frozenPct}}" class="zone-seg frozen" style="width:{{kitchen.frozenPct}}%"></view>
+          <view wx:if="{{kitchen.pantryPct}}" class="zone-seg pantry" style="width:{{kitchen.pantryPct}}%"></view>
+        </view>
+        <view class="zone-caption-row num">
+          <view class="zone-caption-item" data-name="冷藏" bindtap="pickZone"><view class="zone-dot chilled"></view><text>冷藏 {{kitchen.chilled}}</text></view>
+          <view class="zone-caption-item" data-name="冷冻" bindtap="pickZone"><view class="zone-dot frozen"></view><text>冷冻 {{kitchen.frozen}}</text></view>
+          <view class="zone-caption-item" data-name="常温" bindtap="pickZone"><view class="zone-dot pantry"></view><text>常温 {{kitchen.pantry}}</text></view>
+        </view>
       </view>
-      <text class="feed-link">记录 ›</text>
+
+      <view wx:if="{{kitchenFeed}}" class="kitchen-feed" hover-class="tap-hover" bindtap="history">
+        <view class="feed-avatar {{kitchenFeed.avatarTone}}">{{kitchenFeed.initial}}</view>
+        <view class="feed-text">
+          <text class="feed-actor">{{kitchenFeed.actor}}</text>
+          <text> {{kitchenFeed.actionText}}</text>
+          <text wx:if="{{kitchenFeed.timeText}}" class="muted"> · {{kitchenFeed.timeText}}</text>
+        </view>
+        <text class="feed-link">动态 ›</text>
+      </view>
     </view>
   </view>
 
-  <view wx:if="{{mealHint}}" class="meal-banner {{mealHint.tone}}" hover-class="tap-hover" bindtap="recipes">
-    <view class="meal-banner-main">
-      <view class="meal-tag-row">
-        <text class="meal-tag">{{mealHint.badge}}</text>
-      </view>
-      <view class="meal-title">{{mealHint.headline}}</view>
-      <view class="meal-sub">{{mealHint.detail}}</view>
+  <!-- Layer 2: Single Primary Action + Quiet Utility Dock + Slim Meal Ribbon -->
+  <view class="home-dock">
+    <button class="dock-primary" hover-class="tap-hover" bindtap="openAddSheet" disabled="{{busy}}">＋ 添加食材</button>
+    <view class="dock-utils">
+      <button class="dock-util-btn" hover-class="tap-hover" bindtap="today">
+        <text>待办</text>
+        <view wx:if="{{urgent > 0 || expired > 0}}" class="dock-badge-dot"></view>
+      </button>
+      <view class="quiet-divider"></view>
+      <button class="dock-util-btn" hover-class="tap-hover" bindtap="recipes">菜谱</button>
+      <view class="quiet-divider"></view>
+      <button class="dock-util-btn" hover-class="tap-hover" bindtap="openToolsSheet">更多</button>
     </view>
-    <view class="meal-cta">看做法 ›</view>
+  </view>
+
+  <view wx:if="{{mealHint}}" class="meal-ribbon {{mealHint.tone}}" hover-class="tap-hover" bindtap="recipes">
+    <view class="meal-ribbon-left">
+      <text class="meal-tag">{{mealHint.badge}}</text>
+      <text class="meal-ribbon-title">{{mealHint.headline}}</text>
+    </view>
+    <text class="meal-ribbon-link">看做法 ›</text>
   </view>
 
   <view wx:if="{{error}}" class="error">{{error}}</view>
   <view wx:if="{{loading && !items.length}}" class="detail">正在同步…</view>
   <button wx:if="{{error}}" class="secondary btn-tight" bindtap="forceRefresh">重新同步</button>
 
-  <view class="seg-track" wx:if="{{zones.length}}">
-    <button wx:for="{{zones}}" wx:key="name" class="{{filter===item.name?'active':''}}" data-name="{{item.name}}" bindtap="filter">{{item.name}} {{item.count}}</button>
-  </view>
-
-  <view class="summary">
-    <view class="stat-card {{urgentOnly?'active':''}}" hover-class="tap-hover" bindtap="tapUrgent">
-      <text class="stat warning">{{urgent}}</text>
-      <text>3 天内到期</text>
-    </view>
-    <view class="stat-card {{expiredOnly?'active-danger':''}}" hover-class="tap-hover" bindtap="tapExpired">
-      <text class="stat danger">{{expired}}</text>
-      <text>已过期</text>
-    </view>
-    <view class="stat-card" hover-class="tap-hover" bindtap="tapShopping">
-      <text class="stat">{{pending}}</text>
-      <text>待采购 ›</text>
-    </view>
-  </view>
-
-  <view class="hero-actions">
-    <button class="hero-card primary" hover-class="tap-hover" bindtap="media">
-      <image src="/images/ico-camera-white.png" mode="aspectFit" class="hero-card-icon"/>
-      <view>
-        <text class="hero-card-title">扫拍识别</text>
-        <text class="hero-card-sub">照片 · 小票 · 视频</text>
-      </view>
-    </button>
-    <button class="hero-card" hover-class="tap-hover" bindtap="reconcile">
-      <image src="/images/ico-reconcile.png" mode="aspectFit" class="hero-card-icon"/>
-      <view>
-        <text class="hero-card-title">盘点对账</text>
-        <text class="hero-card-sub">账面比对</text>
-      </view>
-    </button>
-  </view>
-
-  <view class="micro-nav">
-    <button class="micro-pill" hover-class="tap-hover" bindtap="today">
-      <image src="/images/ico-todo.png" mode="aspectFit" class="micro-pill-icon"/>
-      <text class="micro-pill-text">待办</text>
-    </button>
-    <button class="micro-pill" hover-class="tap-hover" bindtap="recipes">
-      <image src="/images/ico-recipes.png" mode="aspectFit" class="micro-pill-icon"/>
-      <text class="micro-pill-text">菜谱</text>
-    </button>
-    <button class="micro-pill" hover-class="tap-hover" bindtap="reports">
-      <image src="/images/ico-reports.png" mode="aspectFit" class="micro-pill-icon"/>
-      <text class="micro-pill-text">周报</text>
-    </button>
-    <button class="micro-pill" hover-class="tap-hover" bindtap="reminders">
-      <image src="/images/ico-bell.png" mode="aspectFit" class="micro-pill-icon"/>
-      <text class="micro-pill-text">提醒</text>
-    </button>
-  </view>
-
-  <view id="inventory-list" class="search-wrap">
+  <!-- Layer 3: Clean Search, Single Zone Tabs & Inventory List -->
+  <view id="inventory-list" class="search-wrap" style="margin-top:4rpx;margin-bottom:16rpx">
     <image src="/images/ico-search.png" mode="aspectFit" class="search-icon"/>
     <input value="{{query}}" placeholder="搜索食材" bindinput="search"/>
     <button wx:if="{{query}}" class="search-clear" bindtap="clearSearch">×</button>
   </view>
 
-  <view class="heading" style="margin:6rpx 6rpx 10rpx">
-    <view class="section-title">{{filter}}食材 · {{visible.length}}</view>
-    <view class="row" style="gap:10rpx">
-      <button wx:if="{{urgentOnly}}" class="chip active" bindtap="urgent">临期 ×</button>
-      <button wx:if="{{expiredOnly}}" class="chip active" bindtap="tapExpired">已过期 ×</button>
-      <picker range="{{sortLabels}}" value="{{sortIndex}}" bindchange="pickSort">
-        <view class="muted" style="font-size:24rpx;color:#0E7C7B;font-weight:500">{{sortLabel}} ⌄</view>
-      </picker>
+  <view class="heading" style="margin:0 2rpx 14rpx">
+    <view class="zone-tabs" wx:if="{{zones.length}}" style="margin:0;flex:1;overflow-x:auto">
+      <button wx:for="{{zones}}" wx:key="name" class="zone-tab num {{filter===item.name?'active':''}}" data-name="{{item.name}}" bindtap="filter">{{item.name}} {{item.count}}</button>
     </view>
+    <picker range="{{sortLabels}}" value="{{sortIndex}}" bindchange="pickSort">
+      <view class="muted" style="font-size:23rpx;color:#0E7C7B;font-weight:500;padding-left:12rpx;white-space:nowrap">{{sortLabel}} ⌄</view>
+    </picker>
+  </view>
+
+  <view wx:if="{{urgentOnly || expiredOnly}}" class="row" style="justify-content:flex-start;gap:10rpx;margin-bottom:12rpx">
+    <button wx:if="{{urgentOnly}}" class="chip active" bindtap="urgent">仅看临期 ×</button>
+    <button wx:if="{{expiredOnly}}" class="chip active" bindtap="tapExpired">仅看已过期 ×</button>
   </view>
 
   <view wx:if="{{visible.length}}" class="inset-group">
@@ -161,6 +117,7 @@
         <view class="name food-name">{{item.name}}</view>
         <view class="muted" style="margin-top:6rpx;font-size:22rpx">
           <text class="loc-tag {{item.locClass}}">{{item.location}}</text>
+          <text wx:if="{{item.openedAt}}" class="opened-tag">已开封</text>
           <text class="num" style="color:{{item.expiryTone==='danger'?'#D94136':item.expiryTone==='warn'?'#B45F17':'#6F685F'}}">{{item.expiryText}}</text>
         </view>
         <view wx:if="{{item.freshBarShow}}" class="fresh-track">
@@ -176,15 +133,110 @@
 
   <view wx:elif="{{!loading}}" class="panel empty">
     <view class="name">{{items.length ? '没有匹配的食材' : '冰箱还是空的'}}</view>
-    <view class="detail">{{items.length ? '试试切换分区、取消筛选或清空搜索词。' : '拍照、拍小票或录一段视频，快速整理冰箱。'}}</view>
+    <view class="detail">{{items.length ? '试试切换分区、取消筛选或清空搜索词。' : '点上方「添加食材」，拍照、语音或扫码快速整理冰箱。'}}</view>
     <button wx:if="{{items.length}}" class="secondary btn-tight" bindtap="clear">清除筛选</button>
-    <view wx:else class="row" style="margin-top:16rpx">
-      <button class="field btn-tight" bindtap="media">扫拍识别</button>
-      <button class="field secondary btn-tight" bindtap="add">手动添加</button>
-    </view>
+    <button wx:else class="btn-tight" style="margin-top:16rpx" bindtap="openAddSheet">＋ 添加第一批食材</button>
   </view>
 
   <view class="footnote">日期用于库存管理，请结合包装与实际状态判断食材是否可食用。</view>
+</view>
+
+<!-- Unified Add-Mode Bottom Sheet -->
+<view wx:if="{{addSheetOpen}}" class="sheet-mask" bindtap="closeAddSheet">
+  <view class="sheet-card" catchtap="noop">
+    <view class="sheet-handle"></view>
+    <view class="heading">
+      <view>
+        <view class="name" style="font-size:34rpx">添加食材</view>
+        <view class="muted" style="margin-top:4rpx;font-size:22rpx">选一种最顺手的方式记入冰箱</view>
+      </view>
+      <button class="text-button" style="color:#6F685F" bindtap="closeAddSheet">取消</button>
+    </view>
+
+    <view class="sheet-option-list">
+      <view class="sheet-option featured" hover-class="tap-hover" data-mode="media" bindtap="pickAddMode">
+        <view class="sheet-option-badge">扫拍</view>
+        <view class="sheet-option-body">
+          <view class="sheet-option-title">拍照 / 小票 / 视频识别</view>
+          <view class="sheet-option-sub">拍冰箱、拍购物小票或录一段视频自动去重</view>
+        </view>
+        <text class="sheet-option-arrow">›</text>
+      </view>
+      <view class="sheet-option" hover-class="tap-hover" data-mode="voice" bindtap="pickAddMode">
+        <view class="sheet-option-badge">语音</view>
+        <view class="sheet-option-body">
+          <view class="sheet-option-title">语音一句话快录</view>
+          <view class="sheet-option-sub">用输入法语音直接说，自动拆解数量、分区与开封</view>
+        </view>
+        <text class="sheet-option-arrow">›</text>
+      </view>
+      <view class="sheet-option" hover-class="tap-hover" data-mode="barcode" bindtap="pickAddMode">
+        <view class="sheet-option-badge">条码</view>
+        <view class="sheet-option-body">
+          <view class="sheet-option-title">扫商品条形码</view>
+          <view class="sheet-option-sub">内置常见商品库 + 家庭扫码记忆</view>
+        </view>
+        <text class="sheet-option-arrow">›</text>
+      </view>
+      <view class="sheet-option" hover-class="tap-hover" data-mode="manual" bindtap="pickAddMode" style="margin-bottom:0">
+        <view class="sheet-option-badge">手写</view>
+        <view class="sheet-option-body">
+          <view class="sheet-option-title">手动逐项填写</view>
+          <view class="sheet-option-sub">逐条编辑名称、数量、分区与保质期</view>
+        </view>
+        <text class="sheet-option-arrow">›</text>
+      </view>
+    </view>
+  </view>
+</view>
+
+<!-- Quiet More-Tools Bottom Sheet -->
+<view wx:if="{{toolsSheetOpen}}" class="sheet-mask" bindtap="closeToolsSheet">
+  <view class="sheet-card" catchtap="noop">
+    <view class="sheet-handle"></view>
+    <view class="heading">
+      <view>
+        <view class="name" style="font-size:34rpx">更多厨房工具</view>
+        <view class="muted" style="margin-top:4rpx;font-size:22rpx">整理库存、回顾消费与设置到期提醒</view>
+      </view>
+      <button class="text-button" style="color:#6F685F" bindtap="closeToolsSheet">关闭</button>
+    </view>
+
+    <view class="sheet-option-list">
+      <view class="sheet-option" hover-class="tap-hover" data-tool="reconcile" bindtap="pickTool">
+        <view class="sheet-option-badge">盘点</view>
+        <view class="sheet-option-body">
+          <view class="sheet-option-title">库存盘点对账</view>
+          <view class="sheet-option-sub">核对冰箱实物与账面差异，一键校准</view>
+        </view>
+        <text class="sheet-option-arrow">›</text>
+      </view>
+      <view class="sheet-option" hover-class="tap-hover" data-tool="reports" bindtap="pickTool">
+        <view class="sheet-option-badge">周报</view>
+        <view class="sheet-option-body">
+          <view class="sheet-option-title">周报与月报</view>
+          <view class="sheet-option-sub">查看厨房健康分、损耗统计与常用食材</view>
+        </view>
+        <text class="sheet-option-arrow">›</text>
+      </view>
+      <view class="sheet-option" hover-class="tap-hover" data-tool="reminders" bindtap="pickTool">
+        <view class="sheet-option-badge">提醒</view>
+        <view class="sheet-option-body">
+          <view class="sheet-option-title">微信到期提醒</view>
+          <view class="sheet-option-sub">订阅早晚临期推送，不错过最佳赏味期</view>
+        </view>
+        <text class="sheet-option-arrow">›</text>
+      </view>
+      <view class="sheet-option" hover-class="tap-hover" data-tool="history" bindtap="pickTool" style="margin-bottom:0">
+        <view class="sheet-option-badge">记录</view>
+        <view class="sheet-option-body">
+          <view class="sheet-option-title">家庭操作记录</view>
+          <view class="sheet-option-sub">查看全家人最近的入库、消耗与盘点动态</view>
+        </view>
+        <text class="sheet-option-arrow">›</text>
+      </view>
+    </view>
+  </view>
 </view>
 
 <view wx:if="{{consumeTarget}}" class="sheet-mask" bindtap="closeConsume">
@@ -224,7 +276,7 @@
   </view>
 </view>
 
-<view wx:if="{{undoBar && !consumeTarget}}" class="undo-toast">
+<view wx:if="{{undoBar && !consumeTarget && !addSheetOpen && !toolsSheetOpen}}" class="undo-toast">
   <text class="undo-toast-text">{{undoBar.label}}</text>
   <view class="undo-toast-actions">
     <button class="undo-btn" hover-class="tap-hover" bindtap="undoLast" disabled="{{busy}}">撤销</button>

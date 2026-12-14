@@ -1,7 +1,9 @@
 const { units, suggestedUnit, summarizeFoods, stepQuantity, addDaysIso } = require('../../utils/food-units');
 const api = require('../../utils/api');
 const barcodes = require('../../utils/barcodes');
+const quickParse = require('../../utils/quick-parse');
 
+const VOICE_SAMPLES = Array.isArray(quickParse.DEMO_VOICE_SAMPLES) ? quickParse.DEMO_VOICE_SAMPLES : [];
 const blank = () => ({ name: '', quantity: '1', unit: '个', unitChosen: false, location: '冷藏', expiry: '', source: 'manual' });
 const stripRow = row => ({
   name: (row.name || '').trim(),
@@ -10,6 +12,7 @@ const stripRow = row => ({
   location: row.location || '冷藏',
   expiry: row.expiry || '',
   source: row.source || 'manual',
+  ...(row.openedAt ? { openedAt: row.openedAt } : {}),
   ...(row.preserveName ? { preserveName: true } : {}),
   ...(row.mediaId ? { mediaId: row.mediaId } : {}),
 });
@@ -34,8 +37,115 @@ Page({
     ],
     sources: ['手动填写', '包装标注', '自行估算'],
     sourceLabels: { manual: '手动填写', label: '包装标注', estimate: '自行估算' },
+    voiceOpen: false,
+    voiceFocus: false,
+    voiceText: '',
+    voicePreview: [],
+    voiceSkipped: [],
+    voiceSamples: VOICE_SAMPLES,
+  },
+  onLoad(query) {
+    if (query && (query.voice === '1' || query.voice === 'true')) {
+      this.setData({ voiceOpen: true, voiceFocus: true });
+    }
+    if (query && (query.scan === '1' || query.scan === 'true')) {
+      this._pendingScan = true;
+    }
   },
   media() { wx.navigateTo({ url: '/pages/media/media' }); },
+  switchAddMode(e) {
+    const mode = e && e.currentTarget && e.currentTarget.dataset ? e.currentTarget.dataset.mode : 'manual';
+    const open = mode === 'voice';
+    this.setData({ voiceOpen: open, voiceFocus: open, error: '' });
+  },
+  toggleVoicePanel() {
+    const nextOpen = !this.data.voiceOpen;
+    this.setData({ voiceOpen: nextOpen, voiceFocus: nextOpen });
+  },
+  previewVoice(text) {
+    const value = String(text || '');
+    if (!value.trim() || typeof quickParse.parseSpokenGroceries !== 'function') {
+      this.setData({ voiceText: value, voicePreview: [], voiceSkipped: [] });
+      return { items: [], skipped: [] };
+    }
+    const parsed = quickParse.parseSpokenGroceries(value);
+    this.setData({
+      voiceText: value,
+      voicePreview: parsed.items || [],
+      voiceSkipped: parsed.skipped || [],
+      error: '',
+    });
+    return parsed;
+  },
+  onVoiceInput(e) {
+    this.previewVoice(e && e.detail ? e.detail.value : '');
+  },
+  useVoiceSample(e) {
+    const idx = Number(e.currentTarget.dataset.index);
+    const sample = (this.data.voiceSamples || [])[idx];
+    if (!sample || !sample.text) return;
+    this.setData({ voiceOpen: true, voiceFocus: false });
+    this.previewVoice(sample.text);
+  },
+  clearVoiceText() {
+    this.setData({ voiceText: '', voicePreview: [], voiceSkipped: [], error: '' });
+  },
+  applyVoiceText() {
+    if (this.data.busy || this.data.loading) return;
+    if (typeof quickParse.parseSpokenGroceries !== 'function') return;
+    const text = (this.data.voiceText || '').trim();
+    if (!text) {
+      this.setData({ error: '请先说出或输入食材内容，例如“两盒鲜牛奶、500克牛腩放冷冻”。' });
+      return;
+    }
+    const parsed = quickParse.parseSpokenGroceries(text);
+    const found = parsed.items || [];
+    if (!found.length) {
+      this.setData({
+        voicePreview: [],
+        voiceSkipped: parsed.skipped || [],
+        error: '暂未识别到食材，可试试加上数量或品名，如“三个番茄、半斤五花肉”。',
+      });
+      return;
+    }
+    const current = this.data.rows || [];
+    const isSingleBlank = current.length === 1 && !current[0].name && !current[0].expiry && !current[0].barcode && !current[0].openedAt;
+    const base = isSingleBlank ? [] : current.slice();
+    const room = Math.max(0, 20 - base.length);
+    if (room <= 0) {
+      this.setData({ error: '一次最多录入 20 项食材，请先保存或清理当前列表。' });
+      return;
+    }
+    const toAdd = found.slice(0, room).map(item => ({
+      name: item.name,
+      quantity: String(item.quantity),
+      unit: item.unit,
+      unitChosen: true,
+      location: item.location || '冷藏',
+      expiry: item.expiry || '',
+      source: item.source || 'manual',
+      ...(item.openedAt ? { openedAt: item.openedAt } : {}),
+    }));
+    this.syncRows([...base, ...toAdd], {
+      voiceText: '',
+      voicePreview: [],
+      voiceSkipped: [],
+      voiceOpen: false,
+      voiceFocus: false,
+      error: found.length > room ? '已填入前 ' + room + ' 项（单次上限 20 项），其余可分批录入。' : '',
+    });
+    wx.showToast({ title: '已填入 ' + toAdd.length + ' 项', icon: 'none' });
+  },
+  clearOpened(e) {
+    const index = Number(e.currentTarget.dataset.index);
+    const next = this.data.rows.map((r, i) => {
+      if (i !== index) return r;
+      const copy = { ...r };
+      delete copy.openedAt;
+      return copy;
+    });
+    this.syncRows(next);
+  },
   syncRows(rows, extra = {}, saveDraft = true) {
     const packed = packRows(rows);
     this.setData({ rows: packed.foods, rowSummary: packed.summary, ...extra });
@@ -49,6 +159,11 @@ Page({
         ? draft.rows
         : this.data.rows;
       this.syncRows(initial.length ? initial : [blank()], {}, false);
+    }).then(() => {
+      if (this._pendingScan) {
+        this._pendingScan = false;
+        this.scanBarcode();
+      }
     });
   },
   persist(list) {
@@ -61,6 +176,7 @@ Page({
       location: r.location || '冷藏',
       expiry: r.expiry || '',
       source: r.source || 'manual',
+      ...(r.openedAt ? { openedAt: r.openedAt } : {}),
       ...(r.mediaId ? { mediaId: r.mediaId } : {}),
       ...(r.preserveName ? { preserveName: true } : {}),
       ...(r.barcode ? { barcode: r.barcode, barcodeOrigin: r.barcodeOrigin || '', barcodeHint: r.barcodeHint || '' } : {}),

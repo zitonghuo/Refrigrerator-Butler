@@ -1,3 +1,4 @@
+<image class="page-bg-art" src="/images/bg-botanical-corner.png" mode="aspectFit"/>
 <view class="wrap">
   <view class="eyebrow">{{report ? (report.from + ' 至 ' + report.to) : '记录吃掉的，也看见浪费的'}}</view>
   <view class="title">冰箱周报</view>

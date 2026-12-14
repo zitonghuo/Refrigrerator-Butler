@@ -117,6 +117,7 @@ Page({
     excludeInput: '',
     excludeTags: [],
     excludeText: '',
+    excludeOpen: false,
     presets: buildPresets([]),
     tab: '',
     tabChosen: false,
@@ -182,6 +183,9 @@ Page({
     const tab = e.currentTarget.dataset.tab;
     const list = this.data.buckets[tab] || [];
     this.setData({ tab, tabChosen: true, visible: list });
+  },
+  toggleExcludePanel() {
+    this.setData({ excludeOpen: !this.data.excludeOpen });
   },
   inputExclude(e) {
     this.setData({ excludeInput: e.detail.value });

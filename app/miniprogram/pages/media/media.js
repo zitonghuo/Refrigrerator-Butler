@@ -361,6 +361,7 @@ Page({
   },
   localError() { this.setData({ error: '这份临时文件无法预览，请重新拍摄或选择。' }); },
   manual() { wx.navigateTo({ url: '/pages/add/add' }); },
+  quickVoice() { wx.navigateTo({ url: '/pages/add/add?voice=1' }); },
   upload() {
     if (!this.data.cloudEnabled) return;
     return api.run(this, async () => {

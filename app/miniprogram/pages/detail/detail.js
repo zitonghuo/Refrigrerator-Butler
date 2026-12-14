@@ -1,22 +1,25 @@
 const api = require('../../utils/api');
-const { addDaysIso, eventTone, formatTime } = require('../../utils/food-units');
+const { addDaysIso, eventTone, formatTime, openedShelfSuggestion, formatOpenedDays } = require('../../utils/food-units');
 
 const sourceKeys = ['manual', 'label', 'estimate'];
 const SOURCE_LABELS = { manual: '手动填写', label: '包装标注', estimate: '自行估算' };
-const EDITABLE_FIELDS = ['name', 'unit', 'location', 'expiry', 'source'];
-const FIELD_LABELS = { name: '名称', unit: '单位', location: '存放位置', expiry: '到期日期', source: '日期来源' };
+const EDITABLE_FIELDS = ['name', 'unit', 'location', 'expiry', 'source', 'openedAt'];
+const FIELD_LABELS = { name: '名称', unit: '单位', location: '存放位置', expiry: '到期日期', source: '日期来源', openedAt: '开封状态' };
 const getTone = kind => (typeof eventTone === 'function' ? eventTone(kind) : '');
 const getTime = ts => (typeof formatTime === 'function' ? formatTime(ts) : '');
+const getOpenedText = d => (d && typeof formatOpenedDays === 'function' ? formatOpenedDays(d) : '');
 const pickEditable = row => ({
   name: row && row.name ? row.name : '',
   unit: row && row.unit ? row.unit : '',
   location: row && row.location ? row.location : '冷藏',
   expiry: row && row.expiry ? row.expiry : '',
   source: row && row.source ? row.source : 'manual',
+  openedAt: row && row.openedAt ? row.openedAt : '',
 });
 const formatField = (key, value) => {
   if (key === 'source') return SOURCE_LABELS[value] || value || '手动填写';
   if (key === 'expiry') return value || '不填写';
+  if (key === 'openedAt') return value ? ('已开封 (' + value + ')') : '未开封';
   return value === '' || value == null ? '未填写' : String(value);
 };
 
@@ -41,6 +44,9 @@ Page({
     sources: ['手动填写', '包装标注', '自行估算'],
     sourceLabels: SOURCE_LABELS,
     dayPresets: [3, 7, 14, 30],
+    openPresets: [2, 3, 7, 14, 30],
+    openedDaysText: '',
+    openSheet: null,
     sheetKind: '',
     sheetQty: '',
     sheetError: '',
@@ -121,6 +127,7 @@ Page({
     this.setData({
       item,
       halfQty,
+      openedDaysText: getOpenedText(item.openedAt),
       form: { ...s.item },
       editBase: pickEditable(s.item),
       conflictInfo: null,
@@ -199,6 +206,7 @@ Page({
           this.setData({
             item: decorated,
             halfQty: qty >= 2 ? Math.round((qty / 2) * 100) / 100 : 0,
+            openedDaysText: getOpenedText(decorated.openedAt),
             editBase: pickEditable(latest),
             editing: true,
             conflictInfo: {
@@ -253,6 +261,7 @@ Page({
                 location: item.location || '冷藏',
                 expiry: item.expiry || '',
                 source: item.source || 'manual',
+                ...(item.openedAt ? { openedAt: item.openedAt } : {}),
               }],
               label: '已用完「' + item.name + '」',
             }
@@ -288,6 +297,116 @@ Page({
         title: res && res.duplicate ? '已在采购清单中' : '已加入采购清单',
         icon: res && res.duplicate ? 'none' : 'success',
       });
+    });
+  },
+  openMarkOpened() {
+    const item = this.data.item;
+    if (!item || this.data.busy || this.data.loading) return;
+    const sug = typeof openedShelfSuggestion === 'function'
+      ? openedShelfSuggestion(item.name, item.location, item.expiry)
+      : {
+          todayIso: typeof addDaysIso === 'function' ? addDaysIso(0) : '',
+          ruleName: '开封食材',
+          days: 3,
+          reason: '食材开封后新鲜期缩短，建议尽快食用。',
+          targetLocation: item.location || '冷藏',
+          suggestMoveToChilled: false,
+          suggestedExpiry: item.expiry || (typeof addDaysIso === 'function' ? addDaysIso(3) : ''),
+          shortened: true,
+          keepOriginalEarlier: false,
+        };
+    this.setData({
+      openSheet: {
+        ...sug,
+        origExpiry: item.expiry || '',
+        origLocation: item.location || '冷藏',
+        expiry: sug.suggestedExpiry,
+        location: sug.targetLocation,
+      },
+    });
+  },
+  closeOpenSheet() {
+    if (this.data.busy) return;
+    this.setData({ openSheet: null });
+  },
+  pickOpenLocation(e) {
+    if (!this.data.openSheet) return;
+    this.setData({ 'openSheet.location': e.currentTarget.dataset.location });
+  },
+  changeOpenExpiry(e) {
+    if (!this.data.openSheet) return;
+    this.setData({ 'openSheet.expiry': e.detail.value });
+  },
+  quickOpenDays(e) {
+    if (!this.data.openSheet || typeof addDaysIso !== 'function') return;
+    const days = Number(e.currentTarget.dataset.days);
+    this.setData({ 'openSheet.expiry': addDaysIso(days) });
+  },
+  confirmOpen() {
+    const item = this.data.item;
+    const sheet = this.data.openSheet;
+    if (!item || !sheet || this.data.busy) return;
+    return api.run(this, async () => {
+      const nextExpiry = sheet.expiry || '';
+      const expiryChanged = nextExpiry !== (item.expiry || '');
+      const payload = {
+        id: this.id,
+        version: item.version,
+        base: pickEditable(item),
+        name: item.name,
+        unit: item.unit,
+        location: sheet.location || item.location || '冷藏',
+        expiry: nextExpiry,
+        source: expiryChanged ? 'estimate' : (item.source || 'manual'),
+        openedAt: sheet.todayIso || (typeof addDaysIso === 'function' ? addDaysIso(0) : ''),
+      };
+      try {
+        await api.write('item.update', payload);
+        this.setData({ openSheet: null, editing: false, conflictInfo: null });
+        await this.fetch();
+        wx.showToast({ title: expiryChanged ? '已开封，赏味期已更新' : '已标记为开封', icon: 'none' });
+      } catch (err) {
+        if (err && err.code === 'CONFLICT') {
+          this.setData({ openSheet: null });
+          await this.fetch();
+          wx.showToast({ title: '期间家人已修改该食材，已刷新', icon: 'none' });
+          return;
+        }
+        if (err && err.code === 'NOT_FOUND') {
+          this.setData({ openSheet: null });
+          wx.showToast({ title: err.message || '该食材已被家人移出', icon: 'none' });
+          wx.navigateBack();
+          return;
+        }
+        throw err;
+      }
+    });
+  },
+  unmarkOpened() {
+    const item = this.data.item;
+    if (!item || !item.openedAt || this.data.busy || this.data.loading) return;
+    wx.showModal({
+      title: '取消已开封标记',
+      content: '取消「' + item.name + '」的已开封标记？（原到期日将保留，如需改回包装日期可在「修改资料」中调整。）',
+      confirmText: '确认取消',
+      success: r => {
+        if (!r.confirm) return;
+        api.run(this, async () => {
+          await api.write('item.update', {
+            id: this.id,
+            version: item.version,
+            base: pickEditable(item),
+            name: item.name,
+            unit: item.unit,
+            location: item.location || '冷藏',
+            expiry: item.expiry || '',
+            source: item.source || 'manual',
+            openedAt: '',
+          });
+          await this.fetch();
+          wx.showToast({ title: '已取消开封标记', icon: 'none' });
+        });
+      },
     });
   },
   change(e) {
@@ -402,6 +521,7 @@ Page({
                 location: item.location || '冷藏',
                 expiry: item.expiry || '',
                 source: item.source || 'manual',
+                ...(item.openedAt ? { openedAt: item.openedAt } : {}),
               }],
               label: (kind === '丢弃' ? '已丢弃' : '已移出') + '「' + item.name + '」',
             }

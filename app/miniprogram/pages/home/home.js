@@ -31,6 +31,9 @@ function compareItems(a, b, mode) {
   const rb = BAND_RANK[b.band] ?? 5;
   if (ra !== rb) return ra - rb;
   if (a.expiry && b.expiry && a.expiry !== b.expiry) return a.expiry.localeCompare(b.expiry);
+  const oa = a.openedAt ? 0 : 1;
+  const ob = b.openedAt ? 0 : 1;
+  if (oa !== ob) return oa - ob;
   return (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0) || String(a.name).localeCompare(String(b.name), 'zh');
 }
 
@@ -82,6 +85,8 @@ Page({
     consumeNotice: '',
     consumeWillClear: false,
     consumeAddShop: false,
+    addSheetOpen: false,
+    toolsSheetOpen: false,
   },
   media() { wx.navigateTo({ url: '/pages/media/media' }); },
   reconcile() { wx.navigateTo({ url: '/pages/reconcile/reconcile' }); },
@@ -91,6 +96,32 @@ Page({
   reminders() { wx.navigateTo({ url: '/pages/reminders/reminders' }); },
   history() { wx.navigateTo({ url: '/pages/history/history' }); },
   tapShopping() { wx.switchTab({ url: '/pages/shopping/shopping' }); },
+  openAddSheet() {
+    if (this.data.busy) return;
+    this.setData({ addSheetOpen: true, toolsSheetOpen: false });
+  },
+  closeAddSheet() { this.setData({ addSheetOpen: false }); },
+  openToolsSheet() {
+    if (this.data.busy) return;
+    this.setData({ toolsSheetOpen: true, addSheetOpen: false });
+  },
+  closeToolsSheet() { this.setData({ toolsSheetOpen: false }); },
+  pickAddMode(e) {
+    const mode = e && e.currentTarget && e.currentTarget.dataset ? e.currentTarget.dataset.mode : '';
+    this.setData({ addSheetOpen: false });
+    if (mode === 'media') wx.navigateTo({ url: '/pages/media/media' });
+    else if (mode === 'voice') wx.navigateTo({ url: '/pages/add/add?voice=1' });
+    else if (mode === 'barcode') wx.navigateTo({ url: '/pages/add/add?scan=1' });
+    else wx.navigateTo({ url: '/pages/add/add' });
+  },
+  pickTool(e) {
+    const tool = e && e.currentTarget && e.currentTarget.dataset ? e.currentTarget.dataset.tool : '';
+    this.setData({ toolsSheetOpen: false });
+    if (tool === 'reconcile') wx.navigateTo({ url: '/pages/reconcile/reconcile' });
+    else if (tool === 'reports') wx.navigateTo({ url: '/pages/reports/reports' });
+    else if (tool === 'reminders') wx.navigateTo({ url: '/pages/reminders/reminders' });
+    else if (tool === 'history') wx.navigateTo({ url: '/pages/history/history' });
+  },
   onShow() {
     this.setData({ demoMode: typeof api.isDemo === 'function' && api.isDemo() });
     this.syncPending();
@@ -255,8 +286,9 @@ Page({
     });
     const urgentCount = items.filter(i => ['urgent', 'soon'].includes(i.band)).length;
     const expiredCount = items.filter(i => i.band === 'expired').length;
+    const openedCount = items.filter(i => Boolean(i.openedAt)).length;
     const greeting = typeof kitchenMood.getKitchenGreeting === 'function'
-      ? kitchenMood.getKitchenGreeting(nowMs, { total: items.length, urgent: urgentCount, expired: expiredCount })
+      ? kitchenMood.getKitchenGreeting(nowMs, { total: items.length, urgent: urgentCount, expired: expiredCount, opened: openedCount })
       : { period: '你好', mealLabel: '今日', tip: '' };
     const freshness = typeof kitchenMood.computeFreshness === 'function'
       ? kitchenMood.computeFreshness(items)
@@ -377,6 +409,7 @@ Page({
         location: item.location || '冷藏',
         expiry: item.expiry || '',
         source: item.source || 'manual',
+        openedAt: item.openedAt || '',
         version: item.version,
       },
       consumeQty: '',
@@ -496,6 +529,7 @@ Page({
               location: target.location || '冷藏',
               expiry: target.expiry || '',
               source: target.source || 'manual',
+              ...(target.openedAt ? { openedAt: target.openedAt } : {}),
             }],
             label: addedShop ? '已用完「' + target.name + '」并加采购' : '已全部消耗「' + target.name + '」',
           }
