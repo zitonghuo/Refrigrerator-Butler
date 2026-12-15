@@ -204,6 +204,7 @@ test('user can remove private frames before consenting and sending remaining fra
   f.page.setData({ local: { path: 'wxfile://scan.mp4', kind: 'video', size: 1000, duration: 8 } });
   await f.page.extractFrames();
   assert.equal(f.page.data.videoFrames.length, 3);
+  assert.equal(f.page.data.videoFrames.every(x => x.base64 === undefined), true);
 
   f.page.previewVideoFrame({ currentTarget: { dataset: { index: 0 } } });
   assert.equal(f.previewed().urls.length, 3);
@@ -219,6 +220,7 @@ test('user can remove private frames before consenting and sending remaining fra
   const sendCall = f.apiCalls.find(c => c.action === 'recognizeFrames');
   assert.equal(sendCall.count, 2);
   assert.equal(sendCall.consentVersion, 'zhipu-video-2026-12-07');
+  assert.deepEqual(f.page._videoFrameBase64, ['AAAA', 'CCCC']);
   assert.equal(f.page.data.foods.length, 1);
   assert.equal(f.page.data.foods[0].name, '苹果');
   assert.equal(f.page.data.foods[0].quantity, 3);

@@ -1,4 +1,4 @@
-const units = ['个', 'g', 'kg', '斤', 'mL', 'L', '颗', '根', '棵', '片', '块', '份', '把', '盒', '袋', '瓶', '包'];
+const units = ['个', 'g', 'kg', '斤', 'mL', 'L', '颗', '根', '棵', '片', '块', '份', '把', '盒', '袋', '瓶', '包', '罐', '听', '串', '条'];
 function suggestedUnit(name) {
   if (/牛奶|酸奶|豆浆|果汁|酱油|食用油|醋|饮料/.test(name)) return 'mL';
   if (/鸡蛋|鸭蛋|鹅蛋|皮蛋|肉包/.test(name)) return '个';
@@ -82,6 +82,7 @@ function assessFood(food, options = {}) {
     reviewState,
     stateBadge,
     reasons,
+    qtyPresets: quickQtyPresets(unit),
   };
 }
 
@@ -117,6 +118,14 @@ function addDaysIso(days, nowMs = Date.now()) {
   const bj = new Date(nowMs + 8 * 3600000);
   bj.setUTCDate(bj.getUTCDate() + Number(days || 0));
   return bj.toISOString().slice(0, 10);
+}
+
+function quickQtyPresets(unit) {
+  const u = typeof unit === 'string' ? unit.trim() : '';
+  if (/^(?:g|克)$/i.test(u)) return ['200', '300', '500', '1000'];
+  if (/^(?:mL|毫升)$/i.test(u)) return ['250', '500', '1000'];
+  if (/^(?:kg|斤|L|千克|公斤|升)$/i.test(u)) return ['0.5', '1', '2'];
+  return ['1', '2', '3', '5'];
 }
 
 function unitStep(unit) {
@@ -251,4 +260,4 @@ function formatOpenedDays(openedAt, nowMs = Date.now()) {
   return '已开封 ' + diff + ' 天';
 }
 
-module.exports = { units, suggestedUnit, suggestedLocation, prepareFood, assessFood, summarizeFoods, sortFoodsForReview, addDaysIso, unitStep, stepQuantity, eventTone, formatTime, formatClock, openedShelfSuggestion, formatOpenedDays };
+module.exports = { units, suggestedUnit, suggestedLocation, prepareFood, assessFood, summarizeFoods, sortFoodsForReview, addDaysIso, quickQtyPresets, unitStep, stepQuantity, eventTone, formatTime, formatClock, openedShelfSuggestion, formatOpenedDays };

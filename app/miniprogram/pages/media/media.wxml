@@ -159,19 +159,22 @@
 
     <block wx:for="{{foods}}" wx:key="index">
       <block wx:if="{{!attentionOnly || (item._ui && item._ui.needsAttention)}}">
-        <!-- Calm compact single-row card for ready items (tap to expand) -->
+        <!-- Calm compact single-row card for ready items (inline +/- stepper, tap card to expand) -->
         <view wx:if="{{!item._expanded && item._ui && item._ui.reviewState === 'ready'}}" class="state-card is-ready is-compact" hover-class="tap-hover" data-index="{{index}}" bindtap="toggleFoodExpand">
           <view class="heading">
             <view class="item-main">
               <view class="name food-name">{{item.name}}</view>
-              <view class="muted" style="margin-top:4rpx;font-size:22rpx">
-                {{item.quantity}} {{item.unit}} · {{item.location}} · {{item.expiry || (item.source === 'estimate' ? '自动估算' : '日期待补')}}
+              <view class="muted" style="margin-top:4rpx;font-size:21rpx">
+                {{item.expiry || (item.source === 'estimate' ? '自动估算' : '日期待补')}} · 点此展开
               </view>
             </view>
-            <view class="row-right" style="gap:12rpx">
-              <button class="date-chip" style="height:44rpx;line-height:44rpx;padding:0 14rpx;font-size:21rpx" data-index="{{index}}" catchtap="cycleFoodLocation" disabled="{{busy}}">{{item.location}}</button>
-              <text class="badge ok">已就绪</text>
-              <text class="muted" style="font-size:22rpx">展开 ⌄</text>
+            <view class="row-right" style="gap:10rpx">
+              <button class="date-chip" style="height:44rpx;line-height:44rpx;padding:0 12rpx;font-size:21rpx" data-index="{{index}}" catchtap="cycleFoodLocation" disabled="{{busy}}">{{item.location}}</button>
+              <view class="mini-stepper" catchtap="noop">
+                <button class="mini-step-btn" hover-class="tap-hover" data-index="{{index}}" data-delta="-1" catchtap="stepFoodQty" disabled="{{busy}}">−</button>
+                <text class="mini-step-val num">{{item.quantity}}{{item.unit}}</text>
+                <button class="mini-step-btn plus" hover-class="tap-hover" data-index="{{index}}" data-delta="1" catchtap="stepFoodQty" disabled="{{busy}}">+</button>
+              </view>
             </view>
           </view>
         </view>
@@ -234,6 +237,10 @@
                 </picker>
               </view>
             </view>
+          </view>
+          <view wx:if="{{item._ui && item._ui.missingQty && item._ui.qtyPresets}}" class="quick-qty-row">
+            <text class="muted" style="font-size:21rpx;margin-right:4rpx">快捷填数</text>
+            <button wx:for="{{item._ui.qtyPresets}}" wx:for-item="preset" wx:key="*this" class="quick-qty-chip num" hover-class="tap-hover" data-index="{{index}}" data-value="{{preset}}" bindtap="setFoodQty" disabled="{{busy}}">{{preset}}{{item.unit}}</button>
           </view>
 
           <view class="label">存放位置</view>

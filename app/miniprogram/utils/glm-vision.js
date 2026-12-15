@@ -31,9 +31,13 @@ function normalizeServerReceiptItems(items) {
   });
 }
 
+function cleanBase64(raw) {
+  return typeof raw === 'string' ? raw.replace(/^data:image\/[^;]+;base64,/i, '').replace(/\s+/g, '') : '';
+}
+
 async function recognize(path, consentVersion, kind = 'photo', counting = false) {
   async function send(imageBase64) {
-    const response = await api.call('vision.recognize', { imageBase64, consentVersion, counting, kind:kind === 'receipt' ? 'receipt-lines' : kind });
+    const response = await api.call('vision.recognize', { imageBase64: cleanBase64(imageBase64), consentVersion, counting, kind:kind === 'receipt' ? 'receipt-lines' : kind });
     if (kind === 'single' && response.kind !== 'single') throw Error('请先部署新版 fridgeApi 云函数，以启用单品识别。');
     if (kind === 'receipt') {
       if (Array.isArray(response.items) && response.items.length) {
@@ -74,7 +78,7 @@ async function recognizeFrames(images, consentVersion, counting = true) {
   }
   const response = await api.call('vision.recognize', {
     kind: 'video',
-    images,
+    images: images.map(cleanBase64),
     consentVersion,
     counting,
   });

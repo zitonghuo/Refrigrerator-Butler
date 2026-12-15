@@ -89,6 +89,14 @@ Page({
       wx.pageScrollTo({ selector: '.state-card.is-missing, .state-card.is-uncertain', duration: 240 });
     }
   },
+  noop() {},
+  setFoodQty(e) {
+    const index = Number(e.currentTarget.dataset.index);
+    const value = String(e.currentTarget.dataset.value || '').trim();
+    if (!value) return;
+    const list = (this.data.foods || []).map((row, i) => i === index ? { ...row, quantity: value } : row);
+    this.setFoods(list, { confirmed: false, error: '' });
+  },
   stepFoodQty(e) {
     const index = Number(e.currentTarget.dataset.index);
     const delta = Number(e.currentTarget.dataset.delta);
@@ -163,6 +171,14 @@ Page({
     this.setData({ demoMode: typeof api.isDemo === 'function' && api.isDemo() });
     this.refresh();
   },
+  packVideoFrames(frames) {
+    const list = Array.isArray(frames) ? frames : [];
+    this._videoFrameBase64 = list.map(f => (f && f.base64) || '');
+    return list.map(({ base64, ...ui }) => ui);
+  },
+  clearVideoFrames() {
+    this._videoFrameBase64 = [];
+  },
   demoRecognize(e) {
     if (this.data.busy || typeof api.demoSample !== 'function') return;
     const kind = e.currentTarget.dataset.sample || 'photo';
@@ -176,6 +192,7 @@ Page({
         : kind === 'single'
           ? '演示模式 · 已模拟辨认单个食材主体并给出备选名称。'
           : '演示模式 · 已模拟冰箱整图识别与编号计数，共找到 ' + foods.length + ' 项食材。';
+    this.clearVideoFrames();
     this.setFoods(foods, {
       local: null,
       videoFrames: [],
@@ -209,6 +226,7 @@ Page({
         const f = result.tempFiles[0];
         if (!f || f.size > (kind === 'image' ? 4 : 12) * 1024 * 1024 || (kind === 'video' && f.duration > 30.5)) throw Error('照片最多 4 MB；视频最多 30 秒、12 MB，请缩短或压缩后选择。');
         this.uploadTask = null;
+        this.clearVideoFrames();
         this.setData({
           local: { path: f.tempFilePath, size: f.size, kind, duration: f.duration || 0, thumbPath: f.thumbTempFilePath || '' },
           preview: null, suggestion: null, foods: null, foodSummary: emptyFoodSummary(), attentionOnly: false, confirmed: false, selected: '',
@@ -230,12 +248,14 @@ Page({
   clearLocal() {
     if (this.data.busy) return;
     this.uploadTask = null;
+    this.clearVideoFrames();
     this.setData({ local: null, foods: null, foodSummary: emptyFoodSummary(), attentionOnly: false, suggestion: null, confirmed: false, selected: '', error: '', status: '', videoFrames: [], videoSource: '', videoDecodeError: '', videoProgress: '' });
   },
   extractFrames() {
     const local = this.data.local;
     if (!local || local.kind !== 'video') return;
     return api.run(this, async () => {
+      this.clearVideoFrames();
       this.setData({ videoFrames: [], videoSource: '', videoDecodeError: '', videoProgress: '正在准备抽帧…', foods: null, suggestion: null, confirmed: false, status: '正在本机提取清晰关键帧，不会上传原视频…' });
       try {
         const result = await require('../../utils/video-frames').extractVideoFrames(
@@ -245,13 +265,14 @@ Page({
         );
         const m = result.meta;
         this.setData({
-          videoFrames: result.frames,
+          videoFrames: this.packVideoFrames(result.frames),
           videoSource: 'video',
           videoDecodeError: '',
           videoProgress: '',
           status: '已从 ' + m.sampled + ' 张采样画面中选出 ' + m.selected + ' 张关键帧（过滤模糊 ' + m.rejectedBlur + ' 张、重复 ' + m.rejectedDup + ' 张，共约 ' + m.totalKb + ' KB）。请检查并移除含隐私或模糊的画面后发送识别。',
         });
       } catch (error) {
+        this.clearVideoFrames();
         this.setData({
           videoFrames: [],
           videoSource: '',
@@ -273,7 +294,7 @@ Page({
         const frames = await require('../../utils/video-frames').preparePhotoFrames(files.map(f => f.tempFilePath), '照片');
         const totalKb = frames.reduce((sum, f) => sum + f.sizeKb, 0);
         this.setData({
-          videoFrames: frames,
+          videoFrames: this.packVideoFrames(frames),
           videoSource: 'photos',
           videoDecodeError: '',
           videoProgress: '',
@@ -294,7 +315,7 @@ Page({
       try {
         const frames = await require('../../utils/video-frames').preparePhotoFrames([local.thumbPath], '封面帧');
         this.setData({
-          videoFrames: frames,
+          videoFrames: this.packVideoFrames(frames),
           videoSource: 'thumb',
           videoDecodeError: '',
           videoProgress: '',
@@ -315,6 +336,9 @@ Page({
     if (this.data.busy) return;
     const idx = Number(e.currentTarget.dataset.index);
     const frames = (this.data.videoFrames || []).filter((_, i) => i !== idx);
+    if (Array.isArray(this._videoFrameBase64)) {
+      this._videoFrameBase64 = this._videoFrameBase64.filter((_, i) => i !== idx);
+    }
     this.setData({
       videoFrames: frames,
       videoSource: frames.length ? this.data.videoSource : '',
@@ -324,6 +348,8 @@ Page({
   recognizeVideo() {
     const frames = this.data.videoFrames || [];
     if (!frames.length) return;
+    const blobs = frames.map((f, i) => (Array.isArray(this._videoFrameBase64) && this._videoFrameBase64[i]) || f.base64 || '').filter(Boolean);
+    if (blobs.length !== frames.length) return;
     return api.run(this, async () => {
       if (!await api.ensure()) return;
       const ready = await api.call('vision.status');
@@ -341,14 +367,18 @@ Page({
       this.setData({ foods: null, suggestion: null, selected: '', confirmed: false, status: '正在综合分析 ' + frames.length + ' 帧画面，最多等待约半分钟…' });
       let response;
       try {
-        response = await require('../../utils/glm-vision').recognizeFrames(frames.map(f => f.base64), ready.videoConsentVersion, true);
+        response = await require('../../utils/glm-vision').recognizeFrames(blobs, ready.videoConsentVersion, true);
       } catch (error) {
         this.setData({ status: '' });
         throw error instanceof Error ? error : Error('多帧识别失败，请稍后重试。');
       }
       const foods = (response.candidates || []).map(prepareFood);
       const thumbPrefix = this.data.videoSource === 'thumb' ? '仅识别了封面 1 帧；' : '已综合 ' + response.frames + ' 帧去重识别；';
-      const countTail = response.countingStatus === 'available' ? '数量按单帧最多可见目标估算，待确认与缺项已自动置顶。' : '计数暂不可用，请手动补充标红数量。';
+      const countTail = response.countingStatus === 'available'
+        ? '数量按单帧最多可见目标估算，待确认与缺项已自动置顶。'
+        : response.countingStatus === 'glm_estimated'
+          ? '已按画面自动估算可数食材个数，请核对后入库。'
+          : '计数暂不可用，请手动补充标红数量。';
       this.setFoods(foods, {
         attentionOnly: false,
         status: foods.length ? thumbPrefix + '共找到 ' + foods.length + ' 项食材。' + countTail : thumbPrefix + '未识别到明确食材，可重新提取关键帧或改选多张照片。',
@@ -420,7 +450,7 @@ Page({
     const seconds = () => ((Date.now() - start) / 1000).toFixed(1);
     const refresh = () => this.setData({ receiptProgress: stage + ' · ' + seconds() + ' 秒' });
     refresh();
-    this.receiptTimer = setInterval(refresh, 500);
+    this.receiptTimer = setInterval(refresh, 1000);
     try {
       const rows = await work();
       return { rows, elapsed: seconds() };
@@ -464,7 +494,17 @@ Page({
       const prepared = receipt
         ? foods.map(row => prepareFood({ ...row, unit: row.unit || '个', location: row.location || '冷藏', unitChosen: true, preserveName: true }))
         : foods.map(prepareFood);
-      this.setFoods(prepared, { attentionOnly: false, status:(receipt ? '云端读票用时 ' + elapsed + ' 秒。' : '') + (foods.length ? '待确认与缺项已自动置顶高亮，请核对后入库。' : '未读到明确名称，可裁剪后再试。') }, true);
+      const countedCount = prepared.filter(f => f.quantity != null && Number(f.quantity) > 0).length;
+      const photoStatus = !prepared.length
+        ? '未读到明确名称，可裁剪后再试。'
+        : receipt
+          ? '云端读票用时 ' + elapsed + ' 秒。待确认与缺项已自动置顶高亮，请核对后入库。'
+          : countedCount === prepared.length
+            ? '已识别 ' + prepared.length + ' 项并全部自动计数，可直接点 +/- 微调后入库。'
+            : countedCount > 0
+              ? '已识别 ' + prepared.length + ' 项（已自动计数 ' + countedCount + ' 项），缺数量项已置顶，点数字可一键补填。'
+              : '已识别 ' + prepared.length + ' 项，请点下方快捷数字或 +/- 补充数量后入库。';
+      this.setFoods(prepared, { attentionOnly: false, status: photoStatus }, true);
     });
   },
   chooseUnit(e) {

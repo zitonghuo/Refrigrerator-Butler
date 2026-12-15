@@ -9,7 +9,7 @@ function setup(overrides={}){
  let user={homeId:'h'},calls=0,now=Date.now();let tail=Promise.resolve();
  const store={transaction(fn){const task=tail.then(()=>fn({get:async c=>c==='fridge_users'?user:{members:[{id:'u'}]},put:async(c,id,u)=>{user=u}}));tail=task.catch(()=>{});return task;}};
  const service=async()=>({ok:true,data:{user:{id:'u'}}});
- const run=createVision({store,service,env:{GLM_VISION_READY:'true',ZHIPU_API_KEY:'test'},clock:()=>now,request:async(url,opts)=>{calls++;assert.equal(JSON.parse(opts.body).model,'glm-4.6v-flash');return new Response(JSON.stringify({choices:[{message:{content:'{"candidates":[{"name":"苹果","quantity":99,"expiry":"2099-01-01"}]}'}}]}));},...overrides});
+ const run=createVision({store,service,env:{GLM_VISION_READY:'true',ZHIPU_API_KEY:'test'},clock:()=>now,request:async(url,opts)=>{calls++;const parsedBody=JSON.parse(opts.body);assert.equal(parsedBody.model,'glm-4.6v-flash');for(const part of parsedBody.messages[0].content){if(part.type==='image_url')assert.equal(part.image_url.url.startsWith('data:'),false,'Zhipu requires pure base64 without data URI prefix');}return new Response(JSON.stringify({choices:[{message:{content:'{"candidates":[{"name":"苹果","quantity":99,"expiry":"2099-01-01"}]}'}}]}));},...overrides});
  const imageBase64=Buffer.from([255,216,255,0,0,0,0,0,0,0,0,0]).toString('base64');
  return {run,event:{action:'vision.recognize',data:{imageBase64,consentVersion:CONSENT}},calls:()=>calls,user:()=>user};
 }
@@ -124,12 +124,27 @@ test('multi-frame video keeps glm-4.6v-flash on 1305 and single-image 1210 falls
  assert.equal((await fb.run(fb.event,{})).ok,true);
  assert.deepEqual(fbBodies.map(b=>[b.model,b.max_tokens]),[['glm-4.6v-flash',1200],['glm-4v-flash',1024]]);
 
- // Persistent 400/1210 preserves code 1210 and never leaks raw provider text
+ // Persistent 400/1210 preserves code 1210, never leaks raw provider text, and refunds quota/cooldown
  const fail=setup({request:async()=>new Response('{"error":{"code":"1210","message":"secret upstream text"}}',{status:400})});
  const errRes=await fail.run(fail.event,{});
  assert.equal(errRes.ok,false);
  assert.match(errRes.error.message,/1210/);
  assert.equal(JSON.stringify(errRes).includes('secret'),false);
+ assert.equal(fail.user().glmUsage.count,0);
+ assert.equal(fail.user().glmUsage.lastAt,null);
+
+ // Even when 1210 mentions "格式", never re-attaches a data: URI prefix on retry
+ const seenUrls=[];
+ const noPrefixRetry=setup({request:async(url,options)=>{
+  const part=JSON.parse(options.body).messages[0].content.find(c=>c.type==='image_url');
+  seenUrls.push(part.image_url.url);
+  return seenUrls.length===1
+   ?new Response('{"error":{"code":"1210","message":"参数格式有误"}}',{status:400})
+   :new Response('{"choices":[{"message":{"content":"{\\"candidates\\":[{\\"name\\":\\"梨\\"}]}"}}]}');
+ }});
+ assert.equal((await noPrefixRetry.run(noPrefixRetry.event,{})).ok,true);
+ assert.equal(seenUrls.length,2);
+ assert.equal(seenUrls.every(u=>!u.startsWith('data:')),true);
 });
 
 test('count fusion rejects invented and conflicting IDs, and never estimates grams',()=>{
@@ -275,6 +290,7 @@ test('video recognition batches frames into one counter call, one multi-image GL
  assert.equal(calls[0].body.images.length,3);
  const glmImages=calls[1].body.messages[0].content.filter(c=>c.type==='image_url');
  assert.equal(glmImages.length,3);
+ assert.equal(glmImages.every(c=>c.image_url.url===img&&!c.image_url.url.startsWith('data:')),true);
  assert.equal(f.user().glmUsage.count,1);
  assert.equal(JSON.stringify(res).includes('video-counter-secret'),false);
  assert.deepEqual(res.data.candidates.map(c=>[c.name,c.quantity]),[['苹果',3],['牛奶',null]]);
@@ -305,4 +321,101 @@ test('video recognition falls back to pure GLM on counter outage and validates c
  assert.equal(okRes.data.candidates[0].name,'香蕉');
  assert.equal(okRes.data.candidates[0].quantity,null);
  assert.match(okRes.data.candidates[0].countNote,/计数暂不可用/);
+});
+
+test('pure-GLM visual counting estimates countable items safely when external YOLO counter is not configured',async()=>{
+ const {COUNT_CONSENT,VIDEO_CONSENT}=require('../cloudfunctions/fridgeApi/glm-vision');
+ let seenPrompt='';
+ const f=setup({
+  request:async(url,options)=>{
+   const body=JSON.parse(options.body);
+   seenPrompt=body.messages[0].content.map(c=>c.text||'').join('\n');
+   return new Response(JSON.stringify({choices:[{message:{content:JSON.stringify({candidates:[
+    {name:'西红柿',count:3},
+    {name:'鲜牛奶',count:2},
+    {name:'黄瓜',count:2},
+    {name:'五花肉',count:5},
+    {name:'苹果',count:99},
+    {name:'橙子',quantity:5},
+    {name:'鸡蛋',count:null},
+   ]})}}]}));
+  }
+ });
+ const res=await f.run({...f.event,data:{...f.event.data,kind:'photo',counting:true,consentVersion:COUNT_CONSENT}},{});
+ assert.equal(res.ok,true);
+ assert.equal(res.data.countingStatus,'glm_estimated');
+ assert.match(seenPrompt,/"count":2/);
+ const byName=Object.fromEntries(res.data.candidates.map(c=>[c.name,c]));
+ assert.deepEqual([byName['番茄'].quantity,byName['番茄'].unit,byName['番茄'].unitChosen],[3,'个',true]);
+ assert.match(byName['番茄'].countNote,/AI 估数 3 个/);
+ assert.deepEqual([byName['鲜牛奶'].quantity,byName['鲜牛奶'].unit],[2,'盒']);
+ assert.deepEqual([byName['黄瓜'].quantity,byName['黄瓜'].unit],[2,'根']);
+ // Uncountable meat strictly keeps null quantity even when model supplies count
+ assert.equal(byName['五花肉'].quantity,null);
+ assert.match(byName['五花肉'].countNote,/重量或份数/);
+ // Out-of-bounds count, legacy quantity field, and null count stay null
+ assert.equal(byName['苹果'].quantity,null);
+ assert.equal(byName['橙子'].quantity,null);
+ assert.equal(byName['鸡蛋'].quantity,null);
+ assert.equal(byName['鸡蛋'].unit,'个');
+
+ // Multi-frame video without YOLO also uses pure-GLM cross-frame estimation
+ const vf=setup({
+  request:async()=>new Response(JSON.stringify({choices:[{message:{content:JSON.stringify({candidates:[{name:'香蕉',count:'4'}]})}}]}))
+ });
+ const vImg=vf.event.data.imageBase64;
+ const vRes=await vf.run({action:'vision.recognize',data:{kind:'video',images:[vImg,vImg],counting:true,consentVersion:VIDEO_CONSENT}},{});
+ assert.equal(vRes.ok,true);
+ assert.equal(vRes.data.countingStatus,'glm_estimated');
+ assert.deepEqual([vRes.data.candidates[0].quantity,vRes.data.candidates[0].unit],[4,'根']);
+ assert.match(vRes.data.candidates[0].countNote,/AI 跨帧估数 4 根/);
+
+ // When external YOLO counter is configured but offline, pure-GLM visual counting seamlessly takes over
+ const offlineFallback=setup({
+  env:{GLM_VISION_READY:'true',ZHIPU_API_KEY:'test',COUNTING_READY:'true',COUNTING_URL:'https://counter.example/count',COUNTING_TOKEN:'secret'},
+  request:async(url)=>{
+   if(url.includes('counter.example'))throw Error('connect ECONNREFUSED');
+   return new Response(JSON.stringify({choices:[{message:{content:JSON.stringify({candidates:[{name:'苹果',count:3}]})}}]}));
+  }
+ });
+ const offRes=await offlineFallback.run({...offlineFallback.event,data:{...offlineFallback.event.data,kind:'photo',counting:true,consentVersion:COUNT_CONSENT}},{});
+ assert.equal(offRes.ok,true);
+ assert.equal(offRes.data.countingStatus,'glm_estimated');
+ assert.deepEqual([offRes.data.candidates[0].quantity,offRes.data.candidates[0].unit],[3,'个']);
+ assert.match(offRes.data.candidates[0].countNote,/计数服务离线，AI 估数 3 个/);
+});
+
+test('pure-GLM counting honors visible container/bunch units and uncataloged items while blocking weight hallucinations',async()=>{
+ const {COUNT_CONSENT}=require('../cloudfunctions/fridgeApi/glm-vision');
+ const f=setup({
+  request:async()=>new Response(JSON.stringify({choices:[{message:{content:JSON.stringify({candidates:[
+   {name:'草莓',count:1,unit:'盒'},
+   {name:'牛肉',count:2,unit:'盒'},
+   {name:'菠菜',count:1,unit:'把'},
+   {name:'葡萄',count:2,unit:'串'},
+   {name:'鲜牛奶',count:2,unit:'瓶'},
+   {name:'东方树叶',count:'3瓶'},
+   {name:'手工小点心',count:4},
+   {name:'五花肉',count:500,unit:'g'},
+   {name:'猪排骨',count:'300g'},
+   {name:'生虾',count:8,unit:'个'},
+   {name:'酸奶',count:200,unit:'mL'},
+  ]})}}]}))
+ });
+ const res=await f.run({...f.event,data:{...f.event.data,kind:'photo',counting:true,consentVersion:COUNT_CONSENT}},{});
+ assert.equal(res.ok,true);
+ assert.equal(res.data.countingStatus,'glm_estimated');
+ const byName=Object.fromEntries(res.data.candidates.map(c=>[c.name,c]));
+ assert.deepEqual([byName['草莓'].quantity,byName['草莓'].unit],[1,'盒']);
+ assert.deepEqual([byName['牛肉'].quantity,byName['牛肉'].unit],[2,'盒']);
+ assert.deepEqual([byName['菠菜'].quantity,byName['菠菜'].unit],[1,'把']);
+ assert.deepEqual([byName['葡萄'].quantity,byName['葡萄'].unit],[2,'串']);
+ assert.deepEqual([byName['鲜牛奶'].quantity,byName['鲜牛奶'].unit],[2,'瓶']);
+ assert.deepEqual([byName['东方树叶'].quantity,byName['东方树叶'].unit],[3,'瓶']);
+ assert.deepEqual([byName['手工小点心'].quantity,byName['手工小点心'].unit],[4,'个']);
+ // Fabricated weights/volumes and loose uncountable piece counts remain strictly rejected
+ assert.equal(byName['五花肉'].quantity,null);
+ assert.equal(byName['猪排骨'].quantity,null);
+ assert.equal(byName['生虾'].quantity,null);
+ assert.equal(byName['酸奶'].quantity,null);
 });
