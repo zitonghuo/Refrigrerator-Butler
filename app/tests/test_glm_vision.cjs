@@ -93,10 +93,43 @@ test('slow failed response does not start another long request',async()=>{
 });
 
 test('1305 falls back to the previous free vision model, never a paid model',async()=>{
- const models=[];const f=setup({sleep:async()=>{},request:async(url,options)=>{
-  models.push(JSON.parse(options.body).model);
-  return models.length===1?new Response('{"error":{"code":"1305"}}',{status:429}):new Response('{"choices":[{"message":{"content":"{\\"candidates\\":[]}"}}]}');
- }});assert.equal((await f.run(f.event,{})).ok,true);assert.deepEqual(models,['glm-4.6v-flash','glm-4v-flash']);
+ const sent=[];const f=setup({sleep:async()=>{},request:async(url,options)=>{
+  const body=JSON.parse(options.body);sent.push(body);
+  return sent.length===1?new Response('{"error":{"code":"1305"}}',{status:429}):new Response('{"choices":[{"message":{"content":"{\\"candidates\\":[]}"}}]}');
+ }});assert.equal((await f.run(f.event,{})).ok,true);
+ assert.deepEqual(sent.map(b=>b.model),['glm-4.6v-flash','glm-4v-flash']);
+ assert.equal(sent[0].do_sample,undefined);
+ assert.equal(sent[1].max_tokens,1024);
+});
+
+test('multi-frame video keeps glm-4.6v-flash on 1305 and single-image 1210 falls back cleanly without leaking detail',async()=>{
+ const {VIDEO_CONSENT}=require('../cloudfunctions/fridgeApi/glm-vision');
+ const videoModels=[];
+ const vf=setup({sleep:async()=>{},request:async(url,options)=>{
+  const body=JSON.parse(options.body);videoModels.push(body.model);
+  return videoModels.length===1?new Response('{"error":{"code":"1305"}}',{status:429}):new Response('{"choices":[{"message":{"content":"{\\"candidates\\":[{\\"name\\":\\"番茄\\"}]}"}}]}');
+ }});
+ const img=vf.event.data.imageBase64;
+ assert.equal((await vf.run({action:'vision.recognize',data:{kind:'video',images:[img,img],consentVersion:VIDEO_CONSENT}},{})).ok,true);
+ assert.deepEqual(videoModels,['glm-4.6v-flash','glm-4.6v-flash']);
+
+ // Single-image 400/1210 falls back once to free glm-4v-flash with max_tokens=1024
+ const fbBodies=[];
+ const fb=setup({request:async(url,options)=>{
+  const body=JSON.parse(options.body);fbBodies.push(body);
+  return fbBodies.length===1
+   ?new Response('{"error":{"code":"1210","message":"secret param issue"}}',{status:400})
+   :new Response('{"choices":[{"message":{"content":"{\\"candidates\\":[{\\"name\\":\\"苹果\\"}]}"}}]}');
+ }});
+ assert.equal((await fb.run(fb.event,{})).ok,true);
+ assert.deepEqual(fbBodies.map(b=>[b.model,b.max_tokens]),[['glm-4.6v-flash',1200],['glm-4v-flash',1024]]);
+
+ // Persistent 400/1210 preserves code 1210 and never leaks raw provider text
+ const fail=setup({request:async()=>new Response('{"error":{"code":"1210","message":"secret upstream text"}}',{status:400})});
+ const errRes=await fail.run(fail.event,{});
+ assert.equal(errRes.ok,false);
+ assert.match(errRes.error.message,/1210/);
+ assert.equal(JSON.stringify(errRes).includes('secret'),false);
 });
 
 test('count fusion rejects invented and conflicting IDs, and never estimates grams',()=>{
